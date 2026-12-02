@@ -85,7 +85,7 @@ def entries_between(start, end, include_pending=False):
 def ledger_page(request: Request):
     session = staff_session(request)
     if not session:
-        return RedirectResponse("/?staff=auth", status_code=303, headers=PRIVATE)
+        return RedirectResponse("/?contact=ledger", status_code=303, headers=PRIVATE)
     return templates.TemplateResponse(request=request, name="ledger.html", headers=PRIVATE, context={
         "manager": session.ledger_manager, "today": today_kst().isoformat(),
     })

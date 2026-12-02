@@ -9,7 +9,7 @@
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
-    <header><a href="/?staff=menu">← 직원전용</a><h1>가계부</h1></header>
+    <header><a href="/?contact=menu">← Contact</a><h1>가계부</h1></header>
     <fieldset id="sheet">
       <legend class="sr-only">월별 가계부</legend>
       <section class="toolbar" aria-label="장부 선택">
@@ -55,7 +55,7 @@
       </table></div>
     </fieldset>
     <p id="message" role="status" aria-live="polite"></p>
-    <a id="login" href="/?staff=auth" target="_blank" rel="noopener" hidden>새 창에서 다시 인증</a>
+    <a id="login" href="/?contact=ledger" target="_blank" rel="noopener" hidden>새 창에서 다시 인증</a>
   </main>
 </body>
 </html>

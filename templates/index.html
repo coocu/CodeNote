@@ -195,7 +195,6 @@
     .admin-menu-button{min-height:78px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;font:inherit;font-size:17px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05)}
     .admin-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
     .staff-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:760px;margin:0 auto}
-    .staff-menu-grid.staff-home-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
     .staff-menu-button{min-height:88px;display:flex;align-items:center;justify-content:center;padding:16px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;text-decoration:none;text-align:center;font:inherit;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05);transition:.18s ease}
     .staff-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
     .staff-resource-grid{display:grid;grid-template-columns:1fr;gap:10px;max-width:720px;margin:0 auto}
@@ -262,7 +261,7 @@
     </nav>
 
     <section class="contact official-contact">
-      <span class="eyebrow" role="button" tabindex="0" data-modal-target="contact-admin-auth">CONTACT</span>
+      <span class="eyebrow" role="button" tabindex="0" data-modal-target="contact-menu">CONTACT</span>
       <h2>서비스를 함께 만들어갑니다.</h2>
       <p>개발 및 제작 문의는 아래 메일로 연락해 주세요.</p>
       <div class="email">code_note95@naver.com</div>
@@ -776,11 +775,33 @@
 
     <section class="home-modal-panel" data-modal-panel="kiosk-management" hidden><button class="back-mini" type="button" data-modal-target="projects">← 프로젝트</button><div class="section-heading modal-heading"><span class="step-number">K</span><div><h2>키오스크 시스템</h2><p>매장 주문, 번호표, 메모 출력과 호출. 필요한 시스템을 선택하세요.</p></div></div><div class="project-grid modal-project-grid pg-project-grid"><a href="/local-kiosk" class="project-card pg-project-tile"><div class="pg-tile-image"><img src="/static/images/projects/local-kiosk-640.webp" srcset="/static/images/projects/local-kiosk-640.webp 640w, /static/images/projects/local-kiosk.webp 1672w" sizes="(max-width:620px) 90vw, 460px" alt="" width="1672" height="941" loading="lazy" decoding="async"><span class="pg-tile-label">LOCAL RESTAURANT KIOSK</span></div><div class="pg-tile-copy"><h3>일반 음식점 공기계 로컬 키오스크 시스템</h3><p>메뉴 선택부터 주문 접수와 출력까지. 키오스크와 매니저앱을 매장 안에서 연결합니다.</p><div class="card-badges"><span>Android 공기계</span><span>매장·포장 주문</span><span>로컬 연결</span></div><strong class="card-link">자세히 보기 <span aria-hidden="true">↗</span></strong></div></a><a href="/kiosk-system" class="project-card pg-project-tile"><div class="pg-tile-image"><img src="/static/images/projects/kiosk-system-640.webp" srcset="/static/images/projects/kiosk-system-640.webp 640w, /static/images/projects/kiosk-system.webp 1672w" sizes="(max-width:620px) 90vw, 460px" alt="" width="1672" height="941" loading="lazy" decoding="async"><span class="pg-tile-label">ENTERPRISE QUEUE SYSTEM</span></div><div class="pg-tile-copy"><h3>기업용 대기표 키오스크 시스템</h3><p>일반 대기와 구매 문의를 구분하고 매니저앱에서 현장의 대기를 관리합니다.</p><div class="card-badges"><span>기업 인증</span><span>대기 유형 분리</span><span>매니저 호출</span></div><strong class="card-link">자세히 보기 <span aria-hidden="true">↗</span></strong></div></a><a href="/memo-print" class="project-card pg-project-tile"><div class="pg-tile-image"><img src="/static/images/projects/memo-print-640.webp" srcset="/static/images/projects/memo-print-640.webp 640w, /static/images/projects/memo-print.webp 1672w" sizes="(max-width:620px) 90vw, 460px" alt="" width="1672" height="941" loading="lazy" decoding="async"><span class="pg-tile-label">IDEAS INTO PRINT</span></div><div class="pg-tile-copy"><h3>메모프린트</h3><p>메모와 사진, 자주 쓰는 문구를 원하는 순서로 구성해 열전사 프린터로 출력하세요.</p><div class="card-badges"><span>Android · iOS</span><span>메모·사진</span><span>커스텀 출력</span></div><strong class="card-link">자세히 보기 <span aria-hidden="true">↗</span></strong></div></a><a href="/ble-call-system" class="project-card pg-project-tile"><div class="pg-tile-image"><img src="/static/images/projects/ble-call-system-640.webp" srcset="/static/images/projects/ble-call-system-640.webp 640w, /static/images/projects/ble-call-system.webp 1672w" sizes="(max-width:620px) 90vw, 460px" alt="" width="1672" height="941" loading="lazy" decoding="async"><span class="pg-tile-label">CONNECT &amp; CALL</span></div><div class="pg-tile-copy"><h3>BLE 송수신 대기 시스템</h3><p>송신기와 수신기를 BLE로 연결해 현장에서 대기번호를 호출하고 표시합니다.</p><div class="card-badges"><span>Android</span><span>BLE 연결</span><span>송신기 · 수신기</span></div><strong class="card-link">자세히 보기 <span aria-hidden="true">↗</span></strong></div></a></div></section>
 
+    <section class="home-modal-panel" data-modal-panel="contact-menu" hidden>
+      <div class="section-heading modal-heading"><h2>Contact</h2></div>
+      <div class="admin-menu-grid">
+        <a class="staff-menu-button" href="/staff/ledger">가계부</a>
+        <button class="staff-menu-button" type="button" data-modal-target="contact-admin-auth">공지 및 채용공고</button>
+      </div>
+    </section>
+
+    <section class="home-modal-panel" data-modal-panel="ledger-auth" hidden>
+      <div class="section-heading modal-heading"><h2>가계부 인증</h2></div>
+      <div class="admin-auth-box">
+        <form id="ledger-auth-form">
+          <input class="admin-auth-input" type="password" autocomplete="off" placeholder="인증키를 입력해주세요." aria-label="가계부 인증키">
+          <p class="admin-popup-error" role="alert" hidden></p>
+          <div class="admin-popup-actions">
+            <button class="admin-popup-button" type="button" data-modal-target="contact-menu">뒤로</button>
+            <button class="admin-popup-button primary" type="submit">확인</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
     <section class="home-modal-panel" data-modal-panel="contact-admin-auth" hidden>
       <div class="section-heading modal-heading">
         <span class="step-number">CN</span>
         <div>
-          <h2>관리자 전용 팝업입니다.</h2>
+          <h2>공지 및 채용공고 관리자 인증</h2>
           <p>인증키를 입력해주세요.</p>
         </div>
       </div>
@@ -791,7 +812,7 @@
           <input class="admin-auth-input" id="recruit-admin-key" type="password" autocomplete="off" placeholder="인증키를 입력해주세요." aria-label="관리자 인증키">
           <p class="admin-popup-error" id="recruit-admin-auth-error" hidden></p>
           <div class="admin-popup-actions">
-            <button class="admin-popup-button" type="button" data-modal-close>닫기</button>
+            <button class="admin-popup-button" type="button" data-modal-target="contact-menu">뒤로</button>
             <button class="admin-popup-button primary" id="recruit-admin-confirm" type="submit">확인</button>
           </div>
         </form>
@@ -885,11 +906,10 @@
           <p>이용할 메뉴를 선택해주세요.</p>
         </div>
       </div>
-      <div class="staff-menu-grid staff-home-menu">
+      <div class="staff-menu-grid">
         <a class="staff-menu-button" href="/staff/form/talent" target="_blank" rel="noopener">인재소개</a>
         <a class="staff-menu-button" href="/staff/form/idea" target="_blank" rel="noopener">나의 아이디어</a>
         <button class="staff-menu-button" type="button" data-modal-target="staff-resources">자료실</button>
-        <a class="staff-menu-button" href="/staff/ledger">가계부</a>
       </div>
     </section>
 
@@ -1042,10 +1062,6 @@
   const siteNoticeContent = document.getElementById('site-notice-content');
   const noticeHideToday = document.getElementById('notice-hide-today');
   const staffEntryButton = document.getElementById('staff-entry-button');
-  const staffAuthForm = document.getElementById('staff-auth-form');
-  const staffAuthKey = document.getElementById('staff-auth-key');
-  const staffAuthError = document.getElementById('staff-auth-error');
-  const staffAuthConfirm = document.getElementById('staff-auth-confirm');
   const staffForensicsAuthForm = document.getElementById('staff-forensics-auth-form');
   const staffForensicsAuthKey = document.getElementById('staff-forensics-auth-key');
   const staffForensicsAuthError = document.getElementById('staff-forensics-auth-error');
@@ -1095,7 +1111,9 @@
       adminKeyInput.value = '';
       setTimeout(() => adminKeyInput.focus(), 30);
     }
-    if (target === 'staff-auth') {
+    if (target === 'staff-auth' || target === 'ledger-auth') {
+      const staffAuthError = activePanel.querySelector('.admin-popup-error');
+      const staffAuthKey = activePanel.querySelector('input[type="password"]');
       staffAuthError.hidden = true;
       staffAuthError.textContent = '';
       staffAuthKey.value = '';
@@ -1196,7 +1214,10 @@
     staffEntryButton.addEventListener('click', () => openStaffPanel('staff-home'));
   }
 
-  if (staffAuthForm) {
+  function bindStaffLogin(staffAuthForm, onSuccess) {
+    const staffAuthKey = staffAuthForm.querySelector('input[type="password"]');
+    const staffAuthError = staffAuthForm.querySelector('.admin-popup-error');
+    const staffAuthConfirm = staffAuthForm.querySelector('button[type="submit"]');
     staffAuthForm.addEventListener('submit', async (event) => {
       event.preventDefault();
       const code = staffAuthKey.value.trim();
@@ -1217,7 +1238,6 @@
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({code})
         });
-        const data = await response.json().catch(() => ({}));
         if (!response.ok) {
           staffAuthError.textContent = response.status === 502
             ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.'
@@ -1225,7 +1245,8 @@
           staffAuthError.hidden = false;
           return;
         }
-        openModal('staff-home');
+        staffAuthKey.value = '';
+        if (!staffAuthForm.closest('[data-modal-panel]').hidden && modal.getAttribute('aria-hidden') === 'false') onSuccess();
       } catch (_) {
         staffAuthError.textContent = '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.';
         staffAuthError.hidden = false;
@@ -1235,6 +1256,9 @@
       }
     });
   }
+
+  bindStaffLogin(document.getElementById('staff-auth-form'), () => openModal('staff-home'));
+  bindStaffLogin(document.getElementById('ledger-auth-form'), () => window.location.replace('/staff/ledger'));
 
   if (staffForensicsAuthForm) {
     staffForensicsAuthForm.addEventListener('submit', async (event) => {
@@ -1464,7 +1488,11 @@
   const publicProjectPanels = ['projects', 'kiosk-management', 'academy-management', 'featured-apps'];
   const staffAuthRequested = params.get('staff') === 'auth';
   const recruitWasClosed = params.get('recruit') === 'closed';
-  if (staffAuthRequested) {
+  if (params.get('contact') === 'menu') {
+    openModal('contact-menu');
+  } else if (params.get('contact') === 'ledger') {
+    openModal('ledger-auth');
+  } else if (staffAuthRequested) {
     history.replaceState({}, '', window.location.pathname);
     openModal('staff-auth');
   } else if (params.get('staff') === 'resources') {
