@@ -23,3 +23,6 @@ td input:focus{outline:2px solid #257b78;outline-offset:-2px}td button{font-size
 .months button{padding:8px 0;font-variant-numeric:tabular-nums}.months [aria-pressed=true]{background:#185e58;color:white;border-color:#185e58;font-weight:700}
 @media(max-width:760px){.months{grid-template-columns:repeat(6,minmax(0,1fr))}}
 td select{font:inherit;color:inherit;max-width:100%;border:1px solid #b9c9ce;border-radius:5px;background:white;padding:4px}
+#approvals{margin-top:20px}#approval-count{font-size:15px}
+#approval-list article{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #dce5e8;padding:12px 0}
+#approval-list article>div:first-child{overflow-wrap:anywhere}#approval-list article>div:last-child{display:flex;gap:6px}

@@ -38,7 +38,9 @@ async function api(path, method = 'GET', data) {
     }
     throw Error('한국 날짜가 ' + dayLabel(today) + '로 바뀌었습니다. 날짜를 확인한 뒤 다시 저장해 주세요.');
   }
-  throw Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다. 입력 내용과 연결 상태를 확인해 주세요.');
+  const error = Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다. 입력 내용과 연결 상태를 확인해 주세요.');
+  error.status = response.status;
+  throw error;
 }
 
 function parseAmount(text) {
@@ -122,7 +124,7 @@ function appendRow(record) {
   }
   row.insertCell();
   const actions = row.insertCell();
-  if (!record || manager) action(actions, '저장', 'save', () => saveRow(row));
+  if (!record || manager) action(actions, manager ? '저장' : '승인 요청', 'save', () => saveRow(row));
   if (record && manager) action(actions, '삭제', 'delete', () => deleteRow(row));
   updateBalance(row);
   return row;
@@ -137,6 +139,63 @@ function showTotals() {
   const expense = saved.reduce((n, r) => n + sum(r.amounts.slice(3)), 0);
   for (const [id, amount] of [['income',income], ['expense',expense], ['balance',income-expense]]) {
     get(id).textContent = format.format(amount) + '원';
+  }
+}
+
+function insertSaved(record) {
+  saved.push(record);
+  const next = [...grid.rows].find(r => r.classList.contains('draft') || r.dataset.date > record.entry_date);
+  grid.insertBefore(appendRow(record), next || null);
+}
+
+function showApprovalCount() {
+  const count = get('approval-list').childElementCount;
+  get('approval-count').textContent = '(' + count + '건)';
+  get('approvals').hidden = !count;
+}
+
+function showApprovals(records) {
+  const list = get('approval-list');
+  list.replaceChildren();
+  for (const record of records) {
+    const card = document.createElement('article');
+    const detail = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = record.entry_date + ' · ' + record.item;
+    const amounts = document.createElement('div');
+    amounts.textContent = record.amounts.flatMap((amount, i) =>
+      amount == null ? [] : [labels[i + 1] + ' ' + format.format(amount) + '원']).join(' / ');
+    detail.append(title, amounts);
+    const actions = document.createElement('div');
+    action(actions, '승인', 'save', () => review(record, card, 'approve'));
+    action(actions, '반려', 'delete', () => review(record, card, 'reject'));
+    card.append(detail, actions);
+    list.append(card);
+  }
+  showApprovalCount();
+}
+
+async function review(record, card, decision) {
+  const approve = decision === 'approve';
+  if (get('sheet').disabled || !confirm(record.entry_date + ' · ' + record.item + '\n이 거래를 ' + (approve ? '승인' : '반려') + '할까요?')) return;
+  get('sheet').disabled = true;
+  try {
+    const result = await api('/api/staff/ledger/' + record.id + '/review', 'POST', {decision});
+    card.remove();
+    showApprovalCount();
+    if (approve && result.entry_date.slice(0, 7) === displayedMonth) {
+      insertSaved(result);
+      showTotals();
+    }
+    message(approve ? result.entry_date + ' 거래를 승인해 가계부에 반영했습니다.' : '거래 요청을 반려했습니다.');
+  } catch (error) {
+    if (error.status === 409) {
+      card.remove();
+      showApprovalCount();
+      message('다른 관리자가 이미 처리했습니다. 다시 불러오기를 눌러 최신 장부를 확인해 주세요.', true);
+    } else message(error.message, true);
+  } finally {
+    get('sheet').disabled = false;
   }
 }
 
@@ -157,13 +216,16 @@ async function saveRow(row) {
       ? await api('/api/staff/ledger', 'POST', {...fields, id, [dateField]: picker.value})
       : await api('/api/staff/ledger/' + id, 'PUT', {...fields, revision: Number(row.dataset.revision)});
     const date = result.entry_date || saved.find(r => r.id === id).entry_date;
+    if (creating && ['pending', 'rejected'].includes(result.approval_status)) {
+      row.remove();
+      ensureDraft();
+      message(result.approval_status === 'pending' ? dayLabel(date) + ' 거래의 승인을 요청했습니다.' : '이미 반려된 거래 요청입니다.');
+      return;
+    }
     if (date.slice(0, 7) === displayedMonth) {
       const record = {id, ...fields, entry_date: date, revision: result.revision};
       if (creating) {
-        saved.push(record);
-        const replacement = appendRow(record);
-        const next = [...grid.rows].find(r => r.classList.contains('draft') || r.dataset.date > date);
-        grid.insertBefore(replacement, next);
+        insertSaved(record);
         row.remove();
       } else {
         Object.assign(saved.find(r => r.id === id), record);
@@ -206,6 +268,7 @@ async function loadMonth(month = displayedMonth) {
     today = result.today;
     saved = result.entries;
     if (manager) {
+      showApprovals(result.pending || []);
       get('export').href = '/staff/ledger/export/' + year;
       get('export').textContent = year + '년 엑셀 내려받기';
     }
@@ -270,7 +333,7 @@ grid.addEventListener('paste', e => {
     cells.forEach((v, i) => { target.cells[start + i].querySelector('input').value = v; });
     dirty(target);
   });
-  message('붙여넣었습니다. 각 행의 내용을 확인한 뒤 저장해 주세요.');
+  message(manager ? '붙여넣었습니다. 각 행의 내용을 확인한 뒤 저장해 주세요.' : '붙여넣었습니다. 각 행의 내용을 확인한 뒤 승인을 요청해 주세요.');
 });
 window.addEventListener('beforeunload', e => {
   if (grid.querySelector('.dirty')) { e.preventDefault(); e.returnValue = ''; }

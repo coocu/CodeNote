@@ -19,6 +19,8 @@ from psycopg import OperationalError
 from starlette.concurrency import run_in_threadpool
 
 import database
+import ledger_mobile
+import ledger_push
 import store_materials
 from ledger import router as ledger_router
 from staff_sessions import (STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, issue_staff_session,
@@ -28,11 +30,20 @@ from staff_sessions import (STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, issue_s
 @asynccontextmanager
 async def lifespan(app):
     await run_in_threadpool(database.initialize)
-    yield
+    stop = threading.Event()
+    worker = threading.Thread(target=ledger_push.run, args=(stop,), daemon=True, name="ledger-push")
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        ledger_push.wake.set()
+        await run_in_threadpool(worker.join, 15)
 
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(ledger_router)
+app.include_router(ledger_mobile.router)
 
 
 @app.exception_handler(OperationalError)

@@ -33,10 +33,23 @@ def initialize():
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """)
+        # Historical entries were posted immediately. Preserve that status across deployments.
+        db.execute("""ALTER TABLE codenote_ledger ADD COLUMN IF NOT EXISTS
+            approval_status TEXT NOT NULL DEFAULT 'approved'
+            CHECK (approval_status IN ('pending', 'approved', 'rejected'))""")
+        db.execute("""CREATE INDEX IF NOT EXISTS codenote_ledger_pending_idx
+            ON codenote_ledger (entry_date, created_at, id) WHERE approval_status='pending' AND NOT deleted""")
         db.execute("""
             CREATE INDEX IF NOT EXISTS codenote_ledger_date_idx
             ON codenote_ledger (entry_date, created_at, id) WHERE NOT deleted
         """)
+        db.execute("""CREATE TABLE IF NOT EXISTS codenote_ledger_devices (
+            id UUID PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, environment TEXT NOT NULL,
+            proof TEXT NOT NULL, session_id TEXT NOT NULL, UNIQUE(platform,token))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS codenote_ledger_notifications (
+            event_id UUID NOT NULL, device_id UUID NOT NULL REFERENCES codenote_ledger_devices(id) ON DELETE CASCADE,
+            month TEXT NOT NULL, operation TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+            due_at TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(event_id,device_id))""")
         db.execute("""
             INSERT INTO codenote_site_state (id, enabled, notice_enabled, notice_content)
             VALUES (1, FALSE, FALSE, '') ON CONFLICT (id) DO NOTHING

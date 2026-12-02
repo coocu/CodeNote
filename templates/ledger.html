@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>직원 가계부 | CodeNote</title>
   <link rel="stylesheet" href="/static/ledger.css">
-  <script src="/static/ledger.js?v=shared-view" defer></script>
+  <script src="/static/ledger.js?v=approvals" defer></script>
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
@@ -33,7 +33,13 @@
         <div>지출 합계<strong id="expense">—</strong></div>
         <div>수지<strong id="balance">—</strong></div>
       </section>
-      <p class="hint">거래일을 선택하고 행마다 저장하세요. Tab으로 옆 칸, Enter로 아래 칸으로 이동할 수 있습니다.</p>
+      {% if manager %}
+      <section id="approvals" aria-labelledby="approval-title" hidden>
+        <h2 id="approval-title">승인 대기 · 전체 기간 <span id="approval-count"></span></h2>
+        <div id="approval-list"></div>
+      </section>
+      {% endif %}
+      <p class="hint">{% if manager %}거래일을 선택하고 행마다 저장하세요.{% else %}거래일과 금액을 입력하고 ‘승인 요청’을 누르세요. 승인되면 해당 월 가계부에 반영됩니다.{% endif %} Tab으로 옆 칸, Enter로 아래 칸으로 이동할 수 있습니다.</p>
       <div class="scroll"><table>
         <thead><tr>
           <th rowspan="2" scope="col">날짜</th><th rowspan="2" scope="col">항목</th>

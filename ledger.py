@@ -1,14 +1,16 @@
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from ledger_mobile import full_admin
+from ledger_push import enqueue, wake
 from database import connect
 from ledger_export import export_year
 from staff_sessions import require_ledger_manager, require_staff, staff_session
@@ -63,13 +65,20 @@ class EditedEntry(Entry):
     revision: int = Field(ge=1)
 
 
-def entries_between(start, end):
+class Review(BaseModel):
+    decision: Literal["approve", "reject"]
+
+
+def entries_between(start, end, include_pending=False):
     with connect() as db:
         return db.execute("""
-            SELECT id, entry_date, item, amounts, revision FROM codenote_ledger
-            WHERE entry_date >= %s AND entry_date < %s AND NOT deleted
+            SELECT id, entry_date, item, amounts, revision, approval_status FROM codenote_ledger
+            WHERE NOT deleted AND (
+                (approval_status = 'approved' AND entry_date >= %s AND entry_date < %s)
+                OR (%s AND approval_status = 'pending')
+            )
             ORDER BY entry_date, created_at, id
-        """, (start, end)).fetchall()
+        """, (start, end, include_pending)).fetchall()
 
 
 @router.get("/staff/ledger")
@@ -82,31 +91,53 @@ def ledger_page(request: Request):
     })
 
 
-@router.get("/api/staff/ledger/{year}/{month}", dependencies=[Depends(require_staff)])
-def month_entries(year: Year, month: Month, response: Response):
+@router.get("/api/staff/ledger/{year}/{month}")
+def staff_month(year: Year, month: Month, response: Response, session=Depends(require_staff)):
+    return month_entries(year, month, response, session.ledger_manager)
+
+
+@router.get("/api/mobile/ledger/{year:int}/{month:int}", dependencies=[Depends(full_admin)])
+def mobile_month(year: Year, month: Month, response: Response):
+    return month_entries(year, month, response, True)
+
+
+def month_entries(year, month, response, include_pending):
     start = date(year, month, 1)
     end = date(year + month // 12, month % 12 + 1, 1)
     response.headers.update(PRIVATE)
-    return {"today": today_kst(), "entries": entries_between(start, end)}
+    rows = entries_between(start, end, include_pending)
+    return {"today": today_kst(), "entries": [r for r in rows if r["approval_status"] == "approved"],
+            "pending": [r for r in rows if r["approval_status"] == "pending"]}
 
 
-@router.post("/api/staff/ledger", dependencies=[Depends(require_staff)])
-def create_entry(entry: NewEntry):
+@router.post("/api/staff/ledger")
+def staff_create(entry: NewEntry, tasks: BackgroundTasks, session=Depends(require_staff)):
+    return create_entry(entry, tasks, session.ledger_manager)
+
+
+@router.post("/api/mobile/ledger", dependencies=[Depends(full_admin)])
+def mobile_create(entry: NewEntry, tasks: BackgroundTasks):
+    return create_entry(entry, tasks, True)
+
+
+def create_entry(entry, tasks, can_post):
     today = today_kst()
     selected = entry.entry_date or entry.expected_date
     stale_default = entry.expected_date is not None and entry.expected_date != today
     with connect() as db:
         if not stale_default:
             row = db.execute("""
-                INSERT INTO codenote_ledger (id, entry_date, item, amounts)
-                VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING
-                RETURNING id, entry_date, revision
-            """, (entry.id, selected, entry.item, entry.amounts)).fetchone()
+                INSERT INTO codenote_ledger (id, entry_date, item, amounts, approval_status)
+                VALUES (%s, %s, %s, %s, %s) ON CONFLICT (id) DO NOTHING
+                RETURNING id, entry_date, revision, approval_status
+            """, (entry.id, selected, entry.item, entry.amounts, "approved" if can_post else "pending")).fetchone()
             if row:
+                enqueue(db, row, "create" if can_post else "request")
+                tasks.add_task(wake.set)
                 return row
         # A retry after a lost response (including after midnight) must not add a second row.
         saved = db.execute("""
-            SELECT id, entry_date, revision FROM codenote_ledger
+            SELECT id, entry_date, revision, approval_status FROM codenote_ledger
             WHERE id = %s AND entry_date = %s AND item = %s
             AND amounts = %s::bigint[] AND revision = 1 AND NOT deleted
         """, (entry.id, selected, entry.item, entry.amounts)).fetchone()
@@ -123,25 +154,54 @@ def check_revision(row):
     return row
 
 
-@router.put("/api/staff/ledger/{entry_id}", dependencies=[Depends(require_ledger_manager)])
-def edit_entry(entry_id: UUID, entry: EditedEntry):
+@router.post("/api/staff/ledger/{entry_id}/review", dependencies=[Depends(require_ledger_manager)])
+@router.post("/api/mobile/ledger/{entry_id:uuid}/review", dependencies=[Depends(full_admin)])
+def review_entry(entry_id: UUID, review: Review, tasks: BackgroundTasks):
+    approved = review.decision == "approve"
     with connect() as db:
-        return check_revision(db.execute("""
+        row = db.execute("""
+            UPDATE codenote_ledger SET approval_status = %s
+            WHERE id = %s AND approval_status = 'pending' AND NOT deleted
+            RETURNING id, entry_date, item, amounts, revision, approval_status
+        """, ("approved" if approved else "rejected", entry_id)).fetchone()
+        if not row:
+            raise HTTPException(409, "이미 처리되었거나 승인 대기 중인 거래를 찾을 수 없습니다.")
+        if approved:
+            enqueue(db, row, "approve")
+            tasks.add_task(wake.set)
+        return row
+
+
+@router.put("/api/staff/ledger/{entry_id}", dependencies=[Depends(require_ledger_manager)])
+@router.put("/api/mobile/ledger/{entry_id:uuid}", dependencies=[Depends(full_admin)])
+def edit_entry(entry_id: UUID, entry: EditedEntry, tasks: BackgroundTasks):
+    with connect() as db:
+        row = check_revision(db.execute("""
             UPDATE codenote_ledger SET item = %s, amounts = %s, revision = revision + 1
-            WHERE id = %s AND revision = %s AND NOT deleted RETURNING id, revision
+            WHERE id = %s AND revision = %s AND approval_status = 'approved' AND NOT deleted
+            RETURNING id, revision, entry_date
         """, (entry.item, entry.amounts, entry_id, entry.revision)).fetchone())
+        enqueue(db, row, "update")
+        tasks.add_task(wake.set)
+        return {"id": row["id"], "revision": row["revision"]}
 
 
 @router.delete("/api/staff/ledger/{entry_id}", dependencies=[Depends(require_ledger_manager)])
-def delete_entry(entry_id: UUID, revision: Annotated[int, Query(ge=1)]):
+@router.delete("/api/mobile/ledger/{entry_id:uuid}", dependencies=[Depends(full_admin)])
+def delete_entry(entry_id: UUID, revision: Annotated[int, Query(ge=1)], tasks: BackgroundTasks):
     with connect() as db:
-        return check_revision(db.execute("""
+        row = check_revision(db.execute("""
             UPDATE codenote_ledger SET deleted = TRUE, revision = revision + 1
-            WHERE id = %s AND revision = %s AND NOT deleted RETURNING id, revision
+            WHERE id = %s AND revision = %s AND approval_status = 'approved' AND NOT deleted
+            RETURNING id, revision, entry_date
         """, (entry_id, revision)).fetchone())
+        enqueue(db, row, "delete")
+        tasks.add_task(wake.set)
+        return {"id": row["id"], "revision": row["revision"]}
 
 
 @router.get("/staff/ledger/export/{year}", dependencies=[Depends(require_ledger_manager)])
+@router.get("/api/mobile/ledger/export/{year}", dependencies=[Depends(full_admin)])
 def download_ledger(year: Year):
     rows = entries_between(date(year, 1, 1), date(year + 1, 1, 1))
     name = quote(f"CodeNote 가계부 {year}년.xlsx")
