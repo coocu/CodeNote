@@ -14,17 +14,38 @@ from urllib import request as urllib_request
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 
-app = FastAPI()
+from contextlib import asynccontextmanager
+from psycopg import OperationalError
+from starlette.concurrency import run_in_threadpool
+
+import database
+from ledger import router as ledger_router
+from staff_sessions import (STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, issue_staff_session,
+                           staff_session)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    await run_in_threadpool(database.initialize)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(ledger_router)
+
+
+@app.exception_handler(OperationalError)
+async def database_unavailable(request, exc):
+    return JSONResponse({"detail": "저장소 연결이 끊겼습니다. 잠시 후 다시 시도해 주세요."},
+                        status_code=503, headers={"Cache-Control": "no-store"})
+
 
 # 인재채용 공개 상태 및 관리자 인증 설정
 POKET_AUTH_CHECK_URL = os.environ.get("POKET_AUTH_CHECK_URL", "https://poketserver.onrender.com/app/check")
-RECRUIT_STATE_FILE = os.environ.get("RECRUIT_STATE_FILE", "recruit_state.json")
 RECRUIT_ADMIN_COOKIE = "codenote_recruit_admin"
 RECRUIT_ONCE_COOKIE = "codenote_recruit_once"
-STAFF_SESSION_COOKIE = "codenote_staff_session"
 RECRUIT_ADMIN_SESSION_SECONDS = 30 * 60
 RECRUIT_ONCE_SECONDS = 10 * 60
-STAFF_SESSION_SECONDS = 30 * 60
 
 STAFF_FORM_URLS = {
     "talent": "https://naver.me/IgMaJQsX",
@@ -44,49 +65,11 @@ CODENOTE_FORENSICS_DOWNLOAD_URL = "https://github.com/coocu/CodeNote/releases/do
 _recruit_lock = threading.RLock()
 _recruit_admin_sessions = {}
 _recruit_once_tokens = {}
-_staff_sessions = {}
-
-
-def _load_site_state():
-    try:
-        with open(RECRUIT_STATE_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if not isinstance(data, dict):
-            data = {}
-    except (FileNotFoundError, json.JSONDecodeError, OSError):
-        data = {}
-    return {
-        "enabled": bool(data.get("enabled", False)),
-        "notice_enabled": bool(data.get("notice_enabled", False)),
-        "notice_content": str(data.get("notice_content", "") or ""),
-    }
-
-
-def _save_site_state():
-    target = RECRUIT_STATE_FILE
-    parent = os.path.dirname(os.path.abspath(target))
-    os.makedirs(parent, exist_ok=True)
-    temp = target + ".tmp"
-    with open(temp, "w", encoding="utf-8") as f:
-        json.dump({
-            "enabled": bool(_recruit_enabled),
-            "notice_enabled": bool(_notice_enabled),
-            "notice_content": _notice_content,
-        }, f, ensure_ascii=False, indent=2)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(temp, target)
-
-
-_site_state = _load_site_state()
-_recruit_enabled = _site_state["enabled"]
-_notice_enabled = _site_state["notice_enabled"]
-_notice_content = _site_state["notice_content"]
 
 
 def _cleanup_recruit_tokens():
     now = time.time()
-    for store in (_recruit_admin_sessions, _recruit_once_tokens, _staff_sessions):
+    for store in (_recruit_admin_sessions, _recruit_once_tokens):
         expired = [token for token, expires_at in store.items() if expires_at <= now]
         for token in expired:
             store.pop(token, None)
@@ -108,26 +91,6 @@ def _require_admin_session(request: Request):
             raise HTTPException(status_code=401, detail="admin_auth_required")
 
 
-def _issue_staff_session():
-    with _recruit_lock:
-        _cleanup_recruit_tokens()
-        token = secrets.token_urlsafe(32)
-        _staff_sessions[token] = time.time() + STAFF_SESSION_SECONDS
-        return token
-
-
-def _has_staff_session(request: Request):
-    token = request.cookies.get(STAFF_SESSION_COOKIE, "")
-    with _recruit_lock:
-        _cleanup_recruit_tokens()
-        return bool(token and token in _staff_sessions)
-
-
-def _require_staff_session(request: Request):
-    if not _has_staff_session(request):
-        raise HTTPException(status_code=401, detail="staff_auth_required")
-
-
 def _issue_once_token():
     with _recruit_lock:
         _cleanup_recruit_tokens()
@@ -147,30 +110,12 @@ def _consume_once_token(request: Request):
 
 
 def _current_recruit_enabled():
-    with _recruit_lock:
-        return bool(_recruit_enabled)
-
-
-def _set_recruit_enabled(enabled: bool):
-    global _recruit_enabled
-    with _recruit_lock:
-        _recruit_enabled = bool(enabled)
-        _save_site_state()
-        return _recruit_enabled
+    return database.site_state()["enabled"]
 
 
 def _current_notice():
-    with _recruit_lock:
-        return {"enabled": bool(_notice_enabled), "content": _notice_content}
-
-
-def _set_notice(enabled: bool, content: str):
-    global _notice_enabled, _notice_content
-    with _recruit_lock:
-        _notice_enabled = bool(enabled)
-        _notice_content = str(content or "")
-        _save_site_state()
-        return {"enabled": _notice_enabled, "content": _notice_content}
+    state = database.site_state()
+    return {"enabled": state["notice_enabled"], "content": state["notice_content"]}
 
 
 def _check_poket_auth(code: str):
@@ -398,7 +343,7 @@ def ble_call_system(request: Request):
 # 직원전용 인증 상태 확인
 @app.get("/api/staff/status")
 def staff_status(request: Request):
-    return {"authenticated": _has_staff_session(request)}
+    return {"authenticated": bool(staff_session(request))}
 
 
 # 직원전용 인증 - kyh 조건 없이 PoketServer /app/check 정상 인증키 검증
@@ -412,7 +357,7 @@ def staff_auth(req: RecruitAdminAuthRequest):
     if result.get("status") != "approved" or not result.get("token"):
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
-    staff_token = _issue_staff_session()
+    staff_token = issue_staff_session(code)
     response = JSONResponse({"status": "ok"})
     response.set_cookie(
         STAFF_SESSION_COOKIE,
@@ -429,7 +374,7 @@ def staff_auth(req: RecruitAdminAuthRequest):
 # 직원 포렌식 자료 인증 - 직원 세션 + code 포함 정상 인증키 검증
 @app.post("/api/staff/forensics-auth")
 def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request):
-    if not _has_staff_session(request):
+    if not staff_session(request):
         raise HTTPException(status_code=401, detail="staff_auth_required")
 
     code = (req.code or "").strip()
@@ -446,7 +391,7 @@ def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request):
 # 코드노트 포렌식 프로그램 다운로드 인증 - codenote와 kyh가 모두 포함된 정상 인증키만 허용
 @app.post("/api/staff/codenote-download-auth")
 def staff_codenote_download_auth(req: RecruitAdminAuthRequest, request: Request):
-    if not _has_staff_session(request):
+    if not staff_session(request):
         raise HTTPException(status_code=401, detail="staff_auth_required")
 
     code = (req.code or "").strip()
@@ -467,7 +412,7 @@ def staff_codenote_download_auth(req: RecruitAdminAuthRequest, request: Request)
 # 직원전용 외부 폼 연결
 @app.get("/staff/form/{form_key}")
 def staff_form(form_key: str, request: Request):
-    if not _has_staff_session(request):
+    if not staff_session(request):
         return RedirectResponse(url="/?staff=auth", status_code=303)
     target = STAFF_FORM_URLS.get(form_key)
     if not target:
@@ -478,7 +423,7 @@ def staff_form(form_key: str, request: Request):
 # 직원 자료실 - 인증된 직원에게만 GitHub Raw PDF를 다운로드로 전달
 @app.get("/staff/download/{resource_key}")
 def staff_download(resource_key: str, request: Request):
-    if not _has_staff_session(request):
+    if not staff_session(request):
         return RedirectResponse(url="/?staff=auth", status_code=303)
     filename = STAFF_RESOURCE_FILES.get(resource_key)
     if not filename:
@@ -524,12 +469,12 @@ def recruit_admin_auth(req: RecruitAdminAuthRequest):
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
     admin_token = _issue_admin_session()
-    notice = _current_notice()
+    state = database.site_state()
     response = JSONResponse({
         "status": "ok",
-        "recruitEnabled": _current_recruit_enabled(),
-        "noticeEnabled": notice["enabled"],
-        "noticeContent": notice["content"],
+        "recruitEnabled": state["enabled"],
+        "noticeEnabled": state["notice_enabled"],
+        "noticeContent": state["notice_content"],
     })
     response.set_cookie(
         RECRUIT_ADMIN_COOKIE,
@@ -554,7 +499,7 @@ def notice_status():
 @app.post("/api/notice/state")
 def notice_state_update(req: NoticeStateRequest, request: Request):
     _require_admin_session(request)
-    notice = _set_notice(req.enabled, req.content)
+    notice = database.set_notice(req.enabled, req.content)
     return {"status": "ok", **notice}
 
 
@@ -562,7 +507,7 @@ def notice_state_update(req: NoticeStateRequest, request: Request):
 @app.post("/api/recruit/state")
 def recruit_state_update(req: RecruitStateRequest, request: Request):
     _require_admin_session(request)
-    enabled = _set_recruit_enabled(req.enabled)
+    enabled = database.set_recruit(req.enabled)
     return {"status": "ok", "enabled": enabled}
 
 

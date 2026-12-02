@@ -1,0 +1,20 @@
+:root{color-scheme:light;font:15px/1.5 "Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;color:#182c39;background:#f4f7f8}
+*{box-sizing:border-box}
+main{max-width:1440px;margin:auto;padding:40px clamp(16px,4vw,60px)}
+header{margin-bottom:24px}a{color:#27546d}header a{font-weight:650;text-decoration:none}h1{font-size:32px;letter-spacing:-.05em;margin:12px 0}h2{font-size:19px;margin:0}
+fieldset{min-width:0;background:white;border:1px solid #d6e0e4;border-radius:16px;margin:0;padding:clamp(12px,2.4vw,32px)}
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.toolbar label{font-weight:650}
+button,.outline,input[type=month]{font:inherit;border:1px solid #bdcdd4;border-radius:8px;background:white;color:#233e4c;padding:7px 11px}
+button,.outline{cursor:pointer}.outline{text-decoration:none;margin-left:auto}button:hover,.outline:hover{background:#edf5f6}button:disabled{cursor:wait;opacity:.6}
+.totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid #dce5e8;margin-top:24px;padding:15px 0;gap:16px}
+.totals div{color:#4e6674}.totals strong{display:block;font-size:clamp(16px,2.1vw,27px);color:#1c3544;overflow-wrap:anywhere}#income{color:#116a69}#expense{color:#9e3541}
+.hint,#message{color:#435d6c;font-size:14px}.hint{margin:18px 0 10px}.scroll{overflow-x:auto;border:1px solid #cad8dc;border-radius:7px}
+table{border-collapse:separate;border-spacing:0;min-width:960px;width:100%;font-variant-numeric:tabular-nums}
+th,td{border-right:1px solid #d6e1e4;border-bottom:1px solid #d6e1e4}th:last-child,td:last-child{border-right:0}tbody tr:last-child td{border-bottom:0}
+th{background:#eaf0f2;color:#284653;font-size:13px;padding:6px;white-space:nowrap}.in{background:#def1ed;color:#185954}.out{background:#f8e8e6;color:#833341}
+td{padding:0;background:white}td:first-child,td:nth-child(9),td:last-child{padding:5px 8px;white-space:nowrap}td:nth-child(9){text-align:right}td:last-child{text-align:center}
+td input{width:100%;min-width:65px;display:block;font:inherit;border:0;background:transparent;padding:9px 6px;text-align:right;color:inherit}td:nth-child(2) input{min-width:140px;text-align:left}
+td input:focus{outline:2px solid #257b78;outline-offset:-2px}td button{font-size:13px;padding:4px 8px;margin:2px}
+.draft td{background:#f7fcfb}.dirty td:first-child{box-shadow:inset 3px 0 #b07723}.save{color:#0b635d;font-weight:bold}.delete{color:#963b46}
+#message[data-error=true]{color:#a32c39}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:620px){main{padding-top:20px}.outline{margin-left:0}.totals{gap:8px}.toolbar{gap:6px}}

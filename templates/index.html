@@ -195,6 +195,7 @@
     .admin-menu-button{min-height:78px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;font:inherit;font-size:17px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05)}
     .admin-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
     .staff-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:760px;margin:0 auto}
+    .staff-menu-grid.staff-home-menu{grid-template-columns:repeat(2,minmax(0,1fr))}
     .staff-menu-button{min-height:88px;display:flex;align-items:center;justify-content:center;padding:16px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;text-decoration:none;text-align:center;font:inherit;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05);transition:.18s ease}
     .staff-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
     .staff-resource-grid{display:grid;grid-template-columns:1fr;gap:10px;max-width:720px;margin:0 auto}
@@ -884,10 +885,11 @@
           <p>이용할 메뉴를 선택해주세요.</p>
         </div>
       </div>
-      <div class="staff-menu-grid">
+      <div class="staff-menu-grid staff-home-menu">
         <a class="staff-menu-button" href="/staff/form/talent" target="_blank" rel="noopener">인재소개</a>
         <a class="staff-menu-button" href="/staff/form/idea" target="_blank" rel="noopener">나의 아이디어</a>
         <button class="staff-menu-button" type="button" data-modal-target="staff-resources">자료실</button>
+        <a class="staff-menu-button" href="/staff/ledger">가계부</a>
       </div>
     </section>
 
@@ -1462,6 +1464,9 @@
   if (staffAuthRequested) {
     history.replaceState({}, '', window.location.pathname);
     openModal('staff-auth');
+  } else if (params.get('staff') === 'menu') {
+    history.replaceState({}, '', window.location.pathname);
+    staffEntryButton.click();
   } else if (recruitWasClosed) {
     history.replaceState({}, '', window.location.pathname);
     openModal('recruit-closed');

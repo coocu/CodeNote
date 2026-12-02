@@ -1,0 +1,251 @@
+'use strict';
+
+const get = id => document.getElementById(id);
+const grid = get('rows');
+const monthInput = get('month');
+const manager = document.body.dataset.manager === 'yes';
+let today = document.body.dataset.today;
+let displayedMonth = today.slice(0, 7);
+let saved = [];
+const labels = ['항목', '수입 계좌이체', '수입 카드', '수입 현금', '지출 계좌이체', '지출 카드', '지출 현금'];
+const format = new Intl.NumberFormat('ko-KR');
+const dayLabel = iso => Number(iso.slice(5, 7)) + '월 ' + Number(iso.slice(8)) + '일';
+const sum = amounts => amounts.reduce((total, n) => total + (n || 0), 0);
+
+function message(text, error = false) {
+  get('message').textContent = text;
+  get('message').dataset.error = String(error);
+}
+
+async function api(path, method = 'GET', data) {
+  const response = await fetch(path, {method, cache: 'no-store',
+    headers: data ? {'Content-Type': 'application/json'} : {},
+    body: data ? JSON.stringify(data) : undefined});
+  const result = await response.json().catch(() => ({}));
+  if (response.ok) {
+    get('login').hidden = true;
+    return result;
+  }
+  if (response.status === 401) {
+    get('login').hidden = false;
+    throw Error('인증 시간이 끝났습니다. 새 창에서 인증한 뒤 다시 시도해 주세요.');
+  }
+  if (result.detail?.code === 'date_changed') {
+    today = result.detail.today;
+    for (const row of grid.querySelectorAll('.draft')) row.cells[0].textContent = dayLabel(today);
+    throw Error('한국 날짜가 ' + dayLabel(today) + '로 바뀌었습니다. 날짜를 확인한 뒤 다시 저장해 주세요.');
+  }
+  throw Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다. 입력 내용과 연결 상태를 확인해 주세요.');
+}
+
+function parseAmount(text) {
+  text = text.trim();
+  if (!text) return null;
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(text)) throw Error('금액은 0 이상의 원 단위 숫자로 입력해 주세요.');
+  const value = Number(text.replaceAll(',', ''));
+  if (value > 999999999999) throw Error('금액은 12자리까지 입력할 수 있습니다.');
+  return value;
+}
+
+function updateBalance(row) {
+  const inputs = [...row.querySelectorAll('input')];
+  try {
+    const values = inputs.slice(1).map(input => parseAmount(input.value));
+    row.cells[8].textContent = values.every(v => v === null) ? '—' : format.format(sum(values.slice(0,3)) - sum(values.slice(3)));
+  } catch {
+    row.cells[8].textContent = '—';
+  }
+}
+
+function dirty(row) {
+  row.classList.add('dirty');
+  updateBalance(row);
+}
+
+function action(cell, label, className, handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = label;
+  button.className = className;
+  button.addEventListener('click', handler);
+  cell.append(button);
+}
+
+function appendRow(record) {
+  const row = grid.insertRow();
+  row.dataset.id = record?.id || crypto.randomUUID();
+  if (record) row.dataset.revision = record.revision;
+  else row.className = 'draft';
+  row.insertCell().textContent = dayLabel(record?.entry_date || today);
+  for (const [i, label] of labels.entries()) {
+    const input = document.createElement('input');
+    input.setAttribute('aria-label', label);
+    input.autocomplete = 'off';
+    if (i === 0) {
+      input.maxLength = 250;
+      input.value = record?.item || '';
+    } else {
+      input.inputMode = 'numeric';
+      const value = record?.amounts[i - 1];
+      input.value = value == null ? '' : format.format(value);
+    }
+    row.insertCell().append(input);
+  }
+  row.insertCell();
+  const actions = row.insertCell();
+  action(actions, '저장', 'save', () => saveRow(row));
+  if (record) action(actions, '삭제', 'delete', () => deleteRow(row));
+  updateBalance(row);
+  return row;
+}
+
+function ensureDraft() {
+  if ((!manager || displayedMonth === today.slice(0, 7)) && !grid.querySelector('.draft:not(.dirty)')) appendRow();
+}
+
+function showTotals() {
+  if (!manager) return;
+  const income = saved.reduce((n, r) => n + sum(r.amounts.slice(0,3)), 0);
+  const expense = saved.reduce((n, r) => n + sum(r.amounts.slice(3)), 0);
+  for (const [id, amount] of [['income',income], ['expense',expense], ['balance',income-expense]]) {
+    get(id).textContent = format.format(amount) + '원';
+  }
+}
+
+function showHint() {
+  get('hint').textContent = manager && displayedMonth !== today.slice(0, 7)
+    ? '지난 거래의 날짜는 유지됩니다. 내용을 바꾼 행에서 저장을 누르세요.'
+    : '한국 날짜가 자동으로 입력됩니다. Tab으로 옆 칸, Enter로 아래 칸으로 이동하고 행마다 저장하세요.';
+}
+
+async function saveRow(row) {
+  if (get('sheet').disabled) return;
+  const creating = row.classList.contains('draft');
+  const inputs = [...row.querySelectorAll('input')];
+  try {
+    const item = inputs[0].value.trim();
+    const amounts = inputs.slice(1).map(input => parseAmount(input.value));
+    if (!item || amounts.every(v => v === null)) throw Error('항목과 금액을 한 칸 이상 입력해 주세요.');
+    const id = row.dataset.id;
+    const fields = {item, amounts};
+    get('sheet').disabled = true;
+    const result = creating
+      ? await api('/api/staff/ledger', 'POST', {...fields, id, expected_date: today})
+      : await api('/api/staff/ledger/' + id, 'PUT', {...fields, revision: Number(row.dataset.revision)});
+    const date = result.entry_date || saved.find(r => r.id === id).entry_date;
+    if (manager && date.slice(0, 7) === displayedMonth) {
+      const record = {id, ...fields, entry_date: date, revision: result.revision};
+      if (creating) {
+        saved.push(record);
+        const replacement = appendRow(record);
+        grid.insertBefore(replacement, grid.querySelector('.draft'));
+        row.remove();
+      } else {
+        Object.assign(saved.find(r => r.id === id), record);
+        row.dataset.revision = result.revision;
+        row.classList.remove('dirty');
+      }
+    } else row.remove();
+    ensureDraft();
+    showTotals();
+    showHint();
+    message(dayLabel(date) + ' 거래를 저장했습니다.');
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    get('sheet').disabled = false;
+  }
+}
+
+async function deleteRow(row) {
+  if (!confirm('이 거래를 가계부에서 삭제할까요?')) return;
+  get('sheet').disabled = true;
+  try {
+    await api('/api/staff/ledger/' + row.dataset.id + '?revision=' + row.dataset.revision, 'DELETE');
+    saved = saved.filter(r => r.id !== row.dataset.id);
+    row.remove();
+    showTotals();
+    message('거래를 삭제했습니다.');
+  } catch (error) {
+    message(error.message, true);
+  } finally {
+    get('sheet').disabled = false;
+  }
+}
+
+async function loadMonth() {
+  const month = monthInput.value;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !monthInput.validity.valid ||
+      (grid.querySelector('.dirty') && !confirm('저장하지 않은 입력을 버리고 장부를 불러올까요?'))) {
+    monthInput.value = displayedMonth;
+    return;
+  }
+  get('sheet').disabled = true;
+  try {
+    const [year, m] = month.split('-');
+    const result = await api('/api/staff/ledger/' + year + '/' + m);
+    today = result.today;
+    displayedMonth = month;
+    saved = result.entries;
+    grid.replaceChildren();
+    saved.forEach(appendRow);
+    ensureDraft();
+    showTotals();
+    showHint();
+    get('export').href = '/staff/ledger/export/' + year;
+    get('export').textContent = year + '년 엑셀 내려받기';
+    message(saved.length ? '' : '이 달에 저장된 거래가 없습니다.');
+  } catch (error) {
+    monthInput.value = displayedMonth;
+    message(error.message, true);
+  } finally {
+    get('sheet').disabled = false;
+  }
+}
+
+grid.addEventListener('input', e => {
+  if (e.target.matches('input')) dirty(e.target.closest('tr'));
+});
+grid.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input')) return;
+  e.preventDefault();
+  const row = e.target.closest('tr');
+  let next = e.shiftKey ? row.previousElementSibling : row.nextElementSibling;
+  if (!next && !e.shiftKey && row.matches('.draft.dirty')) next = appendRow();
+  next?.cells[e.target.closest('td').cellIndex].querySelector('input')?.focus();
+});
+grid.addEventListener('paste', e => {
+  if (!e.target.matches('input')) return;
+  const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n$/, '');
+  if (!/[\t\n]/.test(text)) return;
+  e.preventDefault();
+  const row = e.target.closest('tr');
+  const start = e.target.closest('td').cellIndex;
+  const pasted = text.split('\n').map(line => line.split('\t'));
+  if (pasted.some(cells => start + cells.length > 9) || (pasted.length > 1 && !row.matches('.draft'))) {
+    message('항목부터 지출 현금까지 붙여넣을 수 있습니다. 여러 줄은 새 거래 행에 붙여넣어 주세요.', true);
+    return;
+  }
+  let target = row;
+  pasted.forEach((cells, index) => {
+    if (index) {
+      const newRow = appendRow();
+      target.after(newRow);
+      target = newRow;
+    }
+    cells.forEach((v, i) => { target.cells[start + i].querySelector('input').value = v; });
+    dirty(target);
+  });
+  message('붙여넣었습니다. 각 행의 내용을 확인한 뒤 저장해 주세요.');
+});
+window.addEventListener('beforeunload', e => {
+  if (grid.querySelector('.dirty')) { e.preventDefault(); e.returnValue = ''; }
+});
+if (manager) {
+  monthInput.addEventListener('change', loadMonth);
+  get('reload').addEventListener('click', loadMonth);
+  loadMonth();
+} else {
+  ensureDraft();
+  showHint();
+}

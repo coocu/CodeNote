@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>직원 가계부 | CodeNote</title>
+  <link rel="stylesheet" href="/static/ledger.css">
+  <script src="/static/ledger.js" defer></script>
+</head>
+<body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
+  <main>
+    <header><a href="/?staff=menu">← 직원전용</a><h1>가계부</h1></header>
+    <fieldset id="sheet">
+      <legend class="sr-only">월별 가계부</legend>
+      <section class="toolbar" aria-label="장부 선택">
+        {% if manager %}
+        <label>조회 월 <input id="month" type="month" min="1901-01" max="9998-12" value="{{ today[:7] }}"></label>
+        <button id="reload" type="button">다시 불러오기</button>
+        <a id="export" class="outline" href="/staff/ledger/export/{{ today[:4] }}">{{ today[:4] }}년 엑셀 내려받기</a>
+        {% else %}
+        <h2>거래 입력</h2>
+        {% endif %}
+      </section>
+      {% if manager %}
+      <section class="totals" aria-label="저장된 월 합계">
+        <div>수입 합계<strong id="income">—</strong></div>
+        <div>지출 합계<strong id="expense">—</strong></div>
+        <div>수지<strong id="balance">—</strong></div>
+      </section>
+      {% endif %}
+      <p class="hint" id="hint"></p>
+      <div class="scroll"><table>
+        <thead><tr>
+          <th rowspan="2" scope="col">날짜</th><th rowspan="2" scope="col">항목</th>
+          <th colspan="3" class="in" scope="colgroup">수입</th>
+          <th colspan="3" class="out" scope="colgroup">지출</th>
+          <th rowspan="2" scope="col">계</th><th rowspan="2" scope="col">작업</th>
+        </tr><tr>
+          {% for direction in ['수입','지출'] %}{% for method in ['계좌이체','카드','현금'] %}
+            <th scope="col" class="{{ 'in' if direction == '수입' else 'out' }}">{{ method }}</th>
+          {% endfor %}{% endfor %}
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </fieldset>
+    <p id="message" role="status" aria-live="polite"></p>
+    <a id="login" href="/?staff=auth" target="_blank" rel="noopener" hidden>새 창에서 다시 인증</a>
+  </main>
+</body>
+</html>
