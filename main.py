@@ -84,16 +84,12 @@ def _issue_admin_session():
         return token
 
 
-def _has_admin_session(request: Request):
+def _require_admin_session(request: Request):
     token = request.cookies.get(RECRUIT_ADMIN_COOKIE, "")
     with _recruit_lock:
         _cleanup_recruit_tokens()
-        return bool(token and token in _recruit_admin_sessions)
-
-
-def _require_admin_session(request: Request):
-    if not _has_admin_session(request):
-        raise HTTPException(status_code=401, detail="admin_auth_required")
+        if not token or token not in _recruit_admin_sessions:
+            raise HTTPException(status_code=401, detail="admin_auth_required")
 
 
 def _issue_once_token():
@@ -429,7 +425,7 @@ def staff_form(form_key: str, request: Request):
 def staff_store_materials(request: Request, path: str = "", archive: bool = False):
     if not staff_session(request):
         return RedirectResponse("/?staff=auth", status_code=303, headers=store_materials.HEADERS)
-    return store_materials.browse(request, path, archive, _has_admin_session(request))
+    return store_materials.browse(request, path, archive)
 
 
 # 직원 자료실 - 인증된 직원에게만 GitHub Raw PDF를 다운로드로 전달

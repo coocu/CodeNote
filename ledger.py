@@ -82,7 +82,7 @@ def ledger_page(request: Request):
     })
 
 
-@router.get("/api/staff/ledger/{year}/{month}", dependencies=[Depends(require_ledger_manager)])
+@router.get("/api/staff/ledger/{year}/{month}", dependencies=[Depends(require_staff)])
 def month_entries(year: Year, month: Month, response: Response):
     start = date(year, month, 1)
     end = date(year + month // 12, month % 12 + 1, 1)

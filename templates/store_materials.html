@@ -10,48 +10,17 @@
 <body><main>
   <nav aria-label="현재 위치">
     <a href="/?staff=resources">직원 자료실</a>
-    {% if locked %}<span>›</span><a href="/staff/store-materials">매장 자료</a>{% endif %}
-    {% for label, url in crumbs|default([]) %}{% if not loop.last %}<span>›</span><a href="{{ url }}">{{ label }}</a>{% endif %}{% endfor %}
+    {% for label, url in crumbs %}{% if not loop.last %}<span>›</span><a href="{{ url }}">{{ label }}</a>{% endif %}{% endfor %}
   </nav>
   <header><h1>{{ title }}</h1>
-    {% if not locked %}<a class="zip" href="{{ zip_url }}">폴더 ZIP 다운로드</a>{% endif %}
+    <a class="zip" href="{{ zip_url }}">폴더 ZIP 다운로드</a>
   </header>
-  {% if locked %}
-  <form id="admin">
-    <label for="key">관리자 인증키</label>
-    <div class="auth"><input type="password" id="key" autocomplete="off" required autofocus><button>인증</button></div>
-    <p role="status" id="feedback"></p>
-  </form>
-  <script>
-    const form = document.getElementById('admin');
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      const key = document.getElementById('key');
-      const feedback = document.getElementById('feedback');
-      const button = form.querySelector('button');
-      button.disabled = true;
-      feedback.textContent = '인증 중…';
-      try {
-        const response = await fetch('/api/recruit/admin-auth', {
-          method: 'POST', headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({code: key.value.trim()})
-        });
-        key.value = '';
-        if (response.ok) { location.reload(); return; }
-        feedback.textContent = response.status === 401 ? '관리자 인증키를 확인해 주세요.' : '인증 서버에 연결할 수 없습니다.';
-      } catch { feedback.textContent = '네트워크 연결을 확인해 주세요.'; }
-      button.disabled = false;
-      key.focus();
-    });
-  </script>
-  {% else %}
   <ul>
     {% for item in items %}
     <li><a class="entry" href="{{ item.url }}">
       <span class="name"><span class="type">{{ '폴더' if item.folder else '파일' }}</span>{{ item.name }}</span>
-      <span class="action">{{ '관리자 인증' if item.locked else '열기' if item.folder else '다운로드' }}</span>
+      <span class="action">{{ '열기' if item.folder else '다운로드' }}</span>
     </a></li>
     {% else %}<li class="empty">빈 폴더입니다.</li>{% endfor %}
   </ul>
-  {% endif %}
 </main></body></html>

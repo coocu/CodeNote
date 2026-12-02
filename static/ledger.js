@@ -106,6 +106,10 @@ function appendRow(record) {
     const input = document.createElement('input');
     input.setAttribute('aria-label', label);
     input.autocomplete = 'off';
+    if (record && !manager) {
+      input.readOnly = true;
+      input.tabIndex = -1;
+    }
     if (i === 0) {
       input.maxLength = 250;
       input.value = record?.item || '';
@@ -118,8 +122,8 @@ function appendRow(record) {
   }
   row.insertCell();
   const actions = row.insertCell();
-  action(actions, '저장', 'save', () => saveRow(row));
-  if (record) action(actions, '삭제', 'delete', () => deleteRow(row));
+  if (!record || manager) action(actions, '저장', 'save', () => saveRow(row));
+  if (record && manager) action(actions, '삭제', 'delete', () => deleteRow(row));
   updateBalance(row);
   return row;
 }
@@ -129,7 +133,6 @@ function ensureDraft() {
 }
 
 function showTotals() {
-  if (!manager) return;
   const income = saved.reduce((n, r) => n + sum(r.amounts.slice(0,3)), 0);
   const expense = saved.reduce((n, r) => n + sum(r.amounts.slice(3)), 0);
   for (const [id, amount] of [['income',income], ['expense',expense], ['balance',income-expense]]) {
@@ -154,7 +157,7 @@ async function saveRow(row) {
       ? await api('/api/staff/ledger', 'POST', {...fields, id, [dateField]: picker.value})
       : await api('/api/staff/ledger/' + id, 'PUT', {...fields, revision: Number(row.dataset.revision)});
     const date = result.entry_date || saved.find(r => r.id === id).entry_date;
-    if (manager && date.slice(0, 7) === displayedMonth) {
+    if (date.slice(0, 7) === displayedMonth) {
       const record = {id, ...fields, entry_date: date, revision: result.revision};
       if (creating) {
         saved.push(record);
@@ -164,8 +167,8 @@ async function saveRow(row) {
         row.remove();
       } else {
         Object.assign(saved.find(r => r.id === id), record);
-        row.dataset.revision = result.revision;
-        row.classList.remove('dirty');
+        const replacement = appendRow(record);
+        row.replaceWith(replacement);
       }
     } else row.remove();
     ensureDraft();
@@ -199,10 +202,10 @@ async function loadMonth(month = displayedMonth) {
   get('sheet').disabled = true;
   try {
     const [year, m] = month.split('-');
+    const result = await api('/api/staff/ledger/' + year + '/' + m);
+    today = result.today;
+    saved = result.entries;
     if (manager) {
-      const result = await api('/api/staff/ledger/' + year + '/' + m);
-      today = result.today;
-      saved = result.entries;
       get('export').href = '/staff/ledger/export/' + year;
       get('export').textContent = year + '년 엑셀 내려받기';
     }
@@ -217,7 +220,7 @@ async function loadMonth(month = displayedMonth) {
     saved.forEach(appendRow);
     ensureDraft();
     showTotals();
-    message(manager && !saved.length ? '이 달에 저장된 거래가 없습니다.' : '');
+    message(!saved.length ? '이 달에 저장된 거래가 없습니다.' : '');
   } catch (error) {
     message(error.message, true);
   } finally {
@@ -226,7 +229,7 @@ async function loadMonth(month = displayedMonth) {
 }
 
 grid.addEventListener('input', e => {
-  if (e.target.matches('input')) dirty(e.target.closest('tr'));
+  if (e.target.matches('input:not([readonly])')) dirty(e.target.closest('tr'));
 });
 grid.addEventListener('change', e => {
   if (!e.target.matches('select')) return;
@@ -234,7 +237,7 @@ grid.addEventListener('change', e => {
   dirty(e.target.closest('tr'));
 });
 grid.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input')) return;
+  if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input:not([readonly])')) return;
   e.preventDefault();
   const row = e.target.closest('tr');
   let next = e.shiftKey ? row.previousElementSibling : row.nextElementSibling;
@@ -242,7 +245,7 @@ grid.addEventListener('keydown', e => {
   next?.cells[e.target.closest('td').cellIndex].querySelector('input')?.focus();
 });
 grid.addEventListener('paste', e => {
-  if (!e.target.matches('input')) return;
+  if (!e.target.matches('input:not([readonly])')) return;
   const text = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n').replace(/\n$/, '');
   if (!/[\t\n]/.test(text)) return;
   e.preventDefault();
@@ -284,5 +287,5 @@ function changeYear(offset) {
 }
 get('previous-year').addEventListener('click', () => changeYear(-1));
 get('next-year').addEventListener('click', () => changeYear(1));
-if (manager) get('reload').addEventListener('click', () => loadMonth());
+get('reload').addEventListener('click', () => loadMonth());
 loadMonth();

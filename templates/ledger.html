@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>직원 가계부 | CodeNote</title>
   <link rel="stylesheet" href="/static/ledger.css">
-  <script src="/static/ledger.js" defer></script>
+  <script src="/static/ledger.js?v=shared-view" defer></script>
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
@@ -18,8 +18,8 @@
           <strong id="year">{{ today[:4] }}년</strong>
           <button type="button" id="next-year" aria-label="다음 연도">›</button>
         </div>
-        {% if manager %}
         <button id="reload" type="button">다시 불러오기</button>
+        {% if manager %}
         <a id="export" class="outline" href="/staff/ledger/export/{{ today[:4] }}">{{ today[:4] }}년 엑셀 내려받기</a>
         {% endif %}
       </section>
@@ -28,13 +28,11 @@
         <button type="button" data-month="{{ '%02d'|format(month) }}" aria-pressed="{{ 'true' if month == today[5:7]|int else 'false' }}">{{ month }}월</button>
         {% endfor %}
       </div>
-      {% if manager %}
       <section class="totals" aria-label="저장된 월 합계">
         <div>수입 합계<strong id="income">—</strong></div>
         <div>지출 합계<strong id="expense">—</strong></div>
         <div>수지<strong id="balance">—</strong></div>
       </section>
-      {% endif %}
       <p class="hint">거래일을 선택하고 행마다 저장하세요. Tab으로 옆 칸, Enter로 아래 칸으로 이동할 수 있습니다.</p>
       <div class="scroll"><table>
         <thead><tr>

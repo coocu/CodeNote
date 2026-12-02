@@ -1,37 +1,45 @@
 import os
 import unicodedata
-from functools import lru_cache
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import quote, urlencode
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 from fastapi.templating import Jinja2Templates
 
-BUNDLE = Path(__file__).resolve().parent / "resources/store-materials.enc"
-KEY_FILE = Path.home() / "Library/Application Support/CodeNote/store-materials-key.txt"
-ADMIN_FOLDER = "인증키목록"
+DOWNLOAD_DIR = Path(__file__).resolve().parent / "download"
+STORE_FOLDER = "매장자료"
 ROUTE = "/staff/store-materials"
 HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
 
 
-@lru_cache(maxsize=1)
-def archive_bytes():
-    try:
-        key = os.environ.get("STORE_MATERIALS_KEY")
-        if not key and not os.environ.get("RENDER"):
-            key = KEY_FILE.read_text(encoding="ascii")
-        return Fernet((key or "").strip().encode("ascii")).decrypt(BUNDLE.read_bytes())
-    except (ValueError, OSError, InvalidToken) as exc:
-        raise HTTPException(503, "매장 자료 저장소 연결을 확인해 주세요.") from exc
+def normalized(name):
+    return unicodedata.normalize("NFC", name)
 
 
-def restricted(path):
-    return path.split("/", 1)[0] == ADMIN_FOLDER
+def file_tree():
+    # macOS and Linux can store the same Korean name using different Unicode forms.
+    root = next((p for p in DOWNLOAD_DIR.iterdir() if normalized(p.name) == STORE_FOLDER
+                 and not p.is_symlink() and p.is_dir()), None)
+    entries = {}
+    if root is None:
+        return entries
+    for directory, dirs, files in os.walk(root):
+        base = Path(directory)
+        dirs[:] = [d for d in dirs if not d.startswith(".") and not (base / d).is_symlink()
+                   and normalized(d) != "인증키목록"]
+        for name in dirs + files:
+            item = base / name
+            if name.startswith(".") or item.is_symlink() or not (item.is_file() or item.is_dir()):
+                continue
+            path = normalized(item.relative_to(root).as_posix())
+            if path in entries:
+                raise HTTPException(409, "이름이 같은 매장 자료가 두 개 있습니다.")
+            entries[path] = item
+    return entries
 
 
 def link(path, archive=False):
@@ -41,58 +49,47 @@ def link(path, archive=False):
     return ROUTE + ("?" + urlencode(params) if params else "")
 
 
-def attachment(data, filename, media):
-    return Response(data, media_type=media, headers={
-        **HEADERS, "Content-Disposition": "attachment; filename*=UTF-8''" + quote(filename, safe=""),
+def folder_zip(entries, prefix, title):
+    result = BytesIO()
+    with ZipFile(result, "w", ZIP_DEFLATED) as output:
+        output.writestr(title + "/", b"")
+        for name, file in entries.items():
+            if name.startswith(prefix):
+                output.write(file, title + "/" + name[len(prefix):])
+    filename = quote(title + ".zip", safe="")
+    return Response(result.getvalue(), media_type="application/zip", headers={
+        **HEADERS, "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
     })
 
 
-def folder_zip(source, prefix, folder_name, admin):
-    result = BytesIO()
-    with ZipFile(result, "w") as output:
-        output.writestr(folder_name + "/", b"")
-        for info in source.infolist():
-            name = info.filename
-            if not name.startswith(prefix) or name == prefix or (restricted(name) and not admin):
-                continue
-            output.writestr(folder_name + "/" + name[len(prefix):], source.read(info),
-                            compress_type=info.compress_type)
-    return attachment(result.getvalue(), folder_name + ".zip", "application/zip")
-
-
-def browse(request, path, archive, admin):
-    path = unicodedata.normalize("NFC", path)
+def browse(request, path, archive):
+    path = normalized(path)
     parts = path.split("/") if path else []
     if any(not part or part.startswith(".") or "\\" in part for part in parts):
         raise HTTPException(404, "자료를 찾을 수 없습니다.")
-    if restricted(path) and not admin:
-        if archive or len(parts) > 1:
-            raise HTTPException(403, "관리자 인증이 필요합니다.", headers=HEADERS)
-        return templates.TemplateResponse(request=request, name="store_materials.html", headers=HEADERS,
-                                          context={"locked": True, "title": ADMIN_FOLDER})
-    with ZipFile(BytesIO(archive_bytes())) as source:
-        names = set(source.namelist())
-        if path in names and not archive:
-            return attachment(source.read(path), parts[-1], "application/octet-stream")
-        prefix = path + "/" if path else ""
-        if prefix and prefix not in names:
-            raise HTTPException(404, "폴더를 찾을 수 없습니다.")
-        title = parts[-1] if parts else "매장 자료"
-        if archive:
-            return folder_zip(source, prefix, title, admin)
-        items = []
-        for name in names:
-            if not name.startswith(prefix) or name == prefix:
-                continue
-            child = name[len(prefix):].rstrip("/")
-            if "/" in child:
-                continue
-            full_path = prefix + child
-            items.append({"name": child, "url": link(full_path), "folder": name.endswith("/"),
-                          "locked": restricted(full_path) and not admin})
-        items.sort(key=lambda item: (not item["folder"], item["name"].casefold()))
-        crumbs = [("매장 자료", link(""))]
-        crumbs.extend((part, link("/".join(parts[:i]))) for i, part in enumerate(parts, 1))
-        return templates.TemplateResponse(request=request, name="store_materials.html", headers=HEADERS,
-                                          context={"title": title, "items": items, "crumbs": crumbs,
-                                                   "zip_url": link(path, True), "locked": False})
+    entries = file_tree()
+    if path:
+        target = entries.get(path)
+        if target is None:
+            raise HTTPException(404, "자료를 찾을 수 없습니다.")
+        if target.is_file():
+            if archive:
+                raise HTTPException(404, "폴더를 찾을 수 없습니다.")
+            return FileResponse(target, filename=parts[-1], media_type="application/octet-stream",
+                                headers=HEADERS)
+
+    prefix = path + "/" if path else ""
+    title = parts[-1] if parts else "매장 자료"
+    if archive:
+        return folder_zip(entries, prefix, title)
+    items = []
+    for name, file in entries.items():
+        parent, _, leaf = name.rpartition("/")
+        if parent == path:
+            items.append({"name": leaf, "url": link(name), "folder": file.is_dir()})
+    items.sort(key=lambda item: (not item["folder"], item["name"].casefold()))
+    crumbs = [("매장 자료", link(""))]
+    crumbs.extend((part, link("/".join(parts[:i]))) for i, part in enumerate(parts, 1))
+    return templates.TemplateResponse(request=request, name="store_materials.html", headers=HEADERS,
+                                      context={"title": title, "items": items, "crumbs": crumbs,
+                                               "zip_url": link(path, True)})
