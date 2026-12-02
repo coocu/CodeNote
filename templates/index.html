@@ -905,6 +905,7 @@
       <div class="staff-menu-grid">
         <button class="staff-menu-button" type="button" data-modal-target="staff-sales-resources">영업자료</button>
         <button class="staff-menu-button" type="button" data-modal-target="staff-forensics-auth">포렌식 자료</button>
+        <a class="staff-menu-button" href="/staff/store-materials">매장 자료</a>
       </div>
     </section>
 
@@ -1179,18 +1180,20 @@
 
   dialog.addEventListener('click', (event) => event.stopPropagation());
 
+  async function openStaffPanel(panel) {
+    try {
+      const response = await fetch('/api/staff/status', {cache: 'no-store'});
+      const data = await response.json();
+      if (response.ok && data.authenticated) {
+        openModal(panel);
+        return;
+      }
+    } catch (_) {}
+    openModal('staff-auth');
+  }
+
   if (staffEntryButton) {
-    staffEntryButton.addEventListener('click', async () => {
-      try {
-        const response = await fetch('/api/staff/status', {cache: 'no-store'});
-        const data = await response.json().catch(() => ({}));
-        if (response.ok && data.authenticated === true) {
-          openModal('staff-home');
-          return;
-        }
-      } catch (_) {}
-      openModal('staff-auth');
-    });
+    staffEntryButton.addEventListener('click', () => openStaffPanel('staff-home'));
   }
 
   if (staffAuthForm) {
@@ -1464,6 +1467,9 @@
   if (staffAuthRequested) {
     history.replaceState({}, '', window.location.pathname);
     openModal('staff-auth');
+  } else if (params.get('staff') === 'resources') {
+    history.replaceState({}, '', window.location.pathname);
+    openStaffPanel('staff-resources');
   } else if (params.get('staff') === 'menu') {
     history.replaceState({}, '', window.location.pathname);
     staffEntryButton.click();

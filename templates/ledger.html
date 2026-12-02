@@ -13,14 +13,21 @@
     <fieldset id="sheet">
       <legend class="sr-only">월별 가계부</legend>
       <section class="toolbar" aria-label="장부 선택">
+        <div class="year-picker" role="group" aria-label="조회 연도">
+          <button type="button" id="previous-year" aria-label="이전 연도">‹</button>
+          <strong id="year">{{ today[:4] }}년</strong>
+          <button type="button" id="next-year" aria-label="다음 연도">›</button>
+        </div>
         {% if manager %}
-        <label>조회 월 <input id="month" type="month" min="1901-01" max="9998-12" value="{{ today[:7] }}"></label>
         <button id="reload" type="button">다시 불러오기</button>
         <a id="export" class="outline" href="/staff/ledger/export/{{ today[:4] }}">{{ today[:4] }}년 엑셀 내려받기</a>
-        {% else %}
-        <h2>거래 입력</h2>
         {% endif %}
       </section>
+      <div class="months" role="group" aria-label="조회 월">
+        {% for month in range(1, 13) %}
+        <button type="button" data-month="{{ '%02d'|format(month) }}" aria-pressed="{{ 'true' if month == today[5:7]|int else 'false' }}">{{ month }}월</button>
+        {% endfor %}
+      </div>
       {% if manager %}
       <section class="totals" aria-label="저장된 월 합계">
         <div>수입 합계<strong id="income">—</strong></div>
@@ -28,7 +35,7 @@
         <div>수지<strong id="balance">—</strong></div>
       </section>
       {% endif %}
-      <p class="hint" id="hint"></p>
+      <p class="hint">거래일을 선택하고 행마다 저장하세요. Tab으로 옆 칸, Enter로 아래 칸으로 이동할 수 있습니다.</p>
       <div class="scroll"><table>
         <thead><tr>
           <th rowspan="2" scope="col">날짜</th><th rowspan="2" scope="col">항목</th>

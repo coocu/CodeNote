@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from database import connect
 from ledger_export import export_year
@@ -49,7 +49,14 @@ class Entry(BaseModel):
 
 class NewEntry(Entry):
     id: UUID
-    expected_date: date
+    entry_date: date | None = Field(default=None, ge=date(1901, 1, 1), le=date(9998, 12, 31))
+    expected_date: date | None = None
+
+    @model_validator(mode="after")
+    def check_date_selection(self):
+        if (self.entry_date is None) == (self.expected_date is None):
+            raise ValueError("거래일을 선택해 주세요.")
+        return self
 
 
 class EditedEntry(Entry):
@@ -86,13 +93,15 @@ def month_entries(year: Year, month: Month, response: Response):
 @router.post("/api/staff/ledger", dependencies=[Depends(require_staff)])
 def create_entry(entry: NewEntry):
     today = today_kst()
+    selected = entry.entry_date or entry.expected_date
+    stale_default = entry.expected_date is not None and entry.expected_date != today
     with connect() as db:
-        if entry.expected_date == today:
+        if not stale_default:
             row = db.execute("""
                 INSERT INTO codenote_ledger (id, entry_date, item, amounts)
                 VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING
                 RETURNING id, entry_date, revision
-            """, (entry.id, today, entry.item, entry.amounts)).fetchone()
+            """, (entry.id, selected, entry.item, entry.amounts)).fetchone()
             if row:
                 return row
         # A retry after a lost response (including after midnight) must not add a second row.
@@ -100,10 +109,10 @@ def create_entry(entry: NewEntry):
             SELECT id, entry_date, revision FROM codenote_ledger
             WHERE id = %s AND entry_date = %s AND item = %s
             AND amounts = %s::bigint[] AND revision = 1 AND NOT deleted
-        """, (entry.id, entry.expected_date, entry.item, entry.amounts)).fetchone()
+        """, (entry.id, selected, entry.item, entry.amounts)).fetchone()
         if saved:
             return saved
-        if entry.expected_date != today:
+        if stale_default:
             raise HTTPException(409, detail={"code": "date_changed", "today": today.isoformat()})
         raise HTTPException(409, "이미 처리된 거래입니다. 내역을 확인해 주세요.")
 

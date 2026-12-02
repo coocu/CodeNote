@@ -2,7 +2,7 @@
 
 const get = id => document.getElementById(id);
 const grid = get('rows');
-const monthInput = get('month');
+const monthButtons = document.querySelectorAll('[data-month]');
 const manager = document.body.dataset.manager === 'yes';
 let today = document.body.dataset.today;
 let displayedMonth = today.slice(0, 7);
@@ -32,7 +32,10 @@ async function api(path, method = 'GET', data) {
   }
   if (result.detail?.code === 'date_changed') {
     today = result.detail.today;
-    for (const row of grid.querySelectorAll('.draft')) row.cells[0].textContent = dayLabel(today);
+    for (const picker of grid.querySelectorAll('select[data-auto-today]')) {
+      if (displayedMonth === today.slice(0, 7)) picker.value = today;
+      else delete picker.dataset.autoToday;
+    }
     throw Error('한국 날짜가 ' + dayLabel(today) + '로 바뀌었습니다. 날짜를 확인한 뒤 다시 저장해 주세요.');
   }
   throw Error(typeof result.detail === 'string' ? result.detail : '처리하지 못했습니다. 입력 내용과 연결 상태를 확인해 주세요.');
@@ -71,12 +74,34 @@ function action(cell, label, className, handler) {
   cell.append(button);
 }
 
+function dayPicker() {
+  const picker = document.createElement('select');
+  picker.setAttribute('aria-label', '거래일');
+  const [year, month] = displayedMonth.split('-').map(Number);
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  for (let day = 1; day <= lastDay; day++) {
+    const iso = displayedMonth + '-' + String(day).padStart(2, '0');
+    picker.add(new Option(dayLabel(iso), iso));
+  }
+  if (displayedMonth === today.slice(0, 7)) {
+    picker.value = today;
+    picker.dataset.autoToday = 'true';
+  }
+  return picker;
+}
+
 function appendRow(record) {
   const row = grid.insertRow();
   row.dataset.id = record?.id || crypto.randomUUID();
-  if (record) row.dataset.revision = record.revision;
-  else row.className = 'draft';
-  row.insertCell().textContent = dayLabel(record?.entry_date || today);
+  const dateCell = row.insertCell();
+  if (record) {
+    row.dataset.revision = record.revision;
+    row.dataset.date = record.entry_date;
+    dateCell.textContent = dayLabel(record.entry_date);
+  } else {
+    row.className = 'draft';
+    dateCell.append(dayPicker());
+  }
   for (const [i, label] of labels.entries()) {
     const input = document.createElement('input');
     input.setAttribute('aria-label', label);
@@ -100,7 +125,7 @@ function appendRow(record) {
 }
 
 function ensureDraft() {
-  if ((!manager || displayedMonth === today.slice(0, 7)) && !grid.querySelector('.draft:not(.dirty)')) appendRow();
+  if (!grid.querySelector('.draft:not(.dirty)')) appendRow();
 }
 
 function showTotals() {
@@ -110,12 +135,6 @@ function showTotals() {
   for (const [id, amount] of [['income',income], ['expense',expense], ['balance',income-expense]]) {
     get(id).textContent = format.format(amount) + '원';
   }
-}
-
-function showHint() {
-  get('hint').textContent = manager && displayedMonth !== today.slice(0, 7)
-    ? '지난 거래의 날짜는 유지됩니다. 내용을 바꾼 행에서 저장을 누르세요.'
-    : '한국 날짜가 자동으로 입력됩니다. Tab으로 옆 칸, Enter로 아래 칸으로 이동하고 행마다 저장하세요.';
 }
 
 async function saveRow(row) {
@@ -129,8 +148,10 @@ async function saveRow(row) {
     const id = row.dataset.id;
     const fields = {item, amounts};
     get('sheet').disabled = true;
+    const picker = row.querySelector('select');
+    const dateField = picker?.hasAttribute('data-auto-today') ? 'expected_date' : 'entry_date';
     const result = creating
-      ? await api('/api/staff/ledger', 'POST', {...fields, id, expected_date: today})
+      ? await api('/api/staff/ledger', 'POST', {...fields, id, [dateField]: picker.value})
       : await api('/api/staff/ledger/' + id, 'PUT', {...fields, revision: Number(row.dataset.revision)});
     const date = result.entry_date || saved.find(r => r.id === id).entry_date;
     if (manager && date.slice(0, 7) === displayedMonth) {
@@ -138,7 +159,8 @@ async function saveRow(row) {
       if (creating) {
         saved.push(record);
         const replacement = appendRow(record);
-        grid.insertBefore(replacement, grid.querySelector('.draft'));
+        const next = [...grid.rows].find(r => r.classList.contains('draft') || r.dataset.date > date);
+        grid.insertBefore(replacement, next);
         row.remove();
       } else {
         Object.assign(saved.find(r => r.id === id), record);
@@ -148,7 +170,6 @@ async function saveRow(row) {
     } else row.remove();
     ensureDraft();
     showTotals();
-    showHint();
     message(dayLabel(date) + ' 거래를 저장했습니다.');
   } catch (error) {
     message(error.message, true);
@@ -173,30 +194,31 @@ async function deleteRow(row) {
   }
 }
 
-async function loadMonth() {
-  const month = monthInput.value;
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || !monthInput.validity.valid ||
-      (grid.querySelector('.dirty') && !confirm('저장하지 않은 입력을 버리고 장부를 불러올까요?'))) {
-    monthInput.value = displayedMonth;
-    return;
-  }
+async function loadMonth(month = displayedMonth) {
+  if (grid.querySelector('.dirty') && !confirm('저장하지 않은 입력을 버리고 장부를 불러올까요?')) return;
   get('sheet').disabled = true;
   try {
     const [year, m] = month.split('-');
-    const result = await api('/api/staff/ledger/' + year + '/' + m);
-    today = result.today;
+    if (manager) {
+      const result = await api('/api/staff/ledger/' + year + '/' + m);
+      today = result.today;
+      saved = result.entries;
+      get('export').href = '/staff/ledger/export/' + year;
+      get('export').textContent = year + '년 엑셀 내려받기';
+    }
     displayedMonth = month;
-    saved = result.entries;
+    get('year').textContent = year + '년';
+    get('previous-year').disabled = Number(year) <= 1901;
+    get('next-year').disabled = Number(year) >= 9998;
+    for (const button of monthButtons) {
+      button.setAttribute('aria-pressed', String(button.dataset.month === m));
+    }
     grid.replaceChildren();
     saved.forEach(appendRow);
     ensureDraft();
     showTotals();
-    showHint();
-    get('export').href = '/staff/ledger/export/' + year;
-    get('export').textContent = year + '년 엑셀 내려받기';
-    message(saved.length ? '' : '이 달에 저장된 거래가 없습니다.');
+    message(manager && !saved.length ? '이 달에 저장된 거래가 없습니다.' : '');
   } catch (error) {
-    monthInput.value = displayedMonth;
     message(error.message, true);
   } finally {
     get('sheet').disabled = false;
@@ -205,6 +227,11 @@ async function loadMonth() {
 
 grid.addEventListener('input', e => {
   if (e.target.matches('input')) dirty(e.target.closest('tr'));
+});
+grid.addEventListener('change', e => {
+  if (!e.target.matches('select')) return;
+  delete e.target.dataset.autoToday;
+  dirty(e.target.closest('tr'));
 });
 grid.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input')) return;
@@ -230,6 +257,10 @@ grid.addEventListener('paste', e => {
   pasted.forEach((cells, index) => {
     if (index) {
       const newRow = appendRow();
+      const picker = newRow.querySelector('select');
+      const original = row.querySelector('select');
+      picker.value = original.value;
+      if (!original.hasAttribute('data-auto-today')) delete picker.dataset.autoToday;
       target.after(newRow);
       target = newRow;
     }
@@ -241,11 +272,17 @@ grid.addEventListener('paste', e => {
 window.addEventListener('beforeunload', e => {
   if (grid.querySelector('.dirty')) { e.preventDefault(); e.returnValue = ''; }
 });
-if (manager) {
-  monthInput.addEventListener('change', loadMonth);
-  get('reload').addEventListener('click', loadMonth);
-  loadMonth();
-} else {
-  ensureDraft();
-  showHint();
+for (const button of monthButtons) {
+  button.addEventListener('click', () => {
+    const month = displayedMonth.slice(0, 5) + button.dataset.month;
+    if (month !== displayedMonth) loadMonth(month);
+  });
 }
+function changeYear(offset) {
+  const year = Number(displayedMonth.slice(0, 4)) + offset;
+  loadMonth(year + displayedMonth.slice(4));
+}
+get('previous-year').addEventListener('click', () => changeYear(-1));
+get('next-year').addEventListener('click', () => changeYear(1));
+if (manager) get('reload').addEventListener('click', () => loadMonth());
+loadMonth();
