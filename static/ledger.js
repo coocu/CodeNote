@@ -7,6 +7,7 @@ const manager = document.body.dataset.manager === 'yes';
 let today = document.body.dataset.today;
 let displayedMonth = today.slice(0, 7);
 let saved = [];
+let opening = [0, 0, 0];
 const labels = ['항목', '수입 계좌이체', '수입 카드', '수입 현금', '지출 계좌이체', '지출 카드', '지출 현금'];
 const format = new Intl.NumberFormat('ko-KR');
 const dayLabel = iso => Number(iso.slice(5, 7)) + '월 ' + Number(iso.slice(8)) + '일';
@@ -52,13 +53,18 @@ function parseAmount(text) {
   return value;
 }
 
+function showAmount(cell, amount, suffix = '') {
+  cell.textContent = amount == null ? '—' : format.format(amount) + suffix;
+  cell.classList.toggle('negative', amount < 0);
+}
+
 function updateBalance(row) {
   const inputs = [...row.querySelectorAll('input')];
   try {
     const values = inputs.slice(1).map(input => parseAmount(input.value));
-    row.cells[8].textContent = values.every(v => v === null) ? '—' : format.format(sum(values.slice(0,3)) - sum(values.slice(3)));
+    showAmount(row.cells[8], values.every(v => v === null) ? null : sum(values.slice(0,3)) - sum(values.slice(3)));
   } catch {
-    row.cells[8].textContent = '—';
+    showAmount(row.cells[8], null);
   }
 }
 
@@ -134,12 +140,30 @@ function ensureDraft() {
   if (!grid.querySelector('.draft:not(.dirty)')) appendRow();
 }
 
+function showSummaryRow(id, amounts) {
+  get(id).querySelectorAll('[data-value]').forEach((cell, i) => showAmount(cell, amounts[i]));
+}
+
+function addNet(balances, amounts) {
+  return balances.map((n, i) => n + (amounts[i] ?? 0) - (amounts[i + 3] ?? 0));
+}
+
 function showTotals() {
-  const income = saved.reduce((n, r) => n + sum(r.amounts.slice(0,3)), 0);
-  const expense = saved.reduce((n, r) => n + sum(r.amounts.slice(3)), 0);
-  for (const [id, amount] of [['income',income], ['expense',expense], ['balance',income-expense]]) {
-    get(id).textContent = format.format(amount) + '원';
+  const totals = Array(6).fill(0);
+  for (const record of saved) {
+    record.amounts.forEach((amount, i) => { totals[i] += amount ?? 0; });
   }
+  const income = sum(totals.slice(0, 3));
+  const expense = sum(totals.slice(3));
+  const current = addNet(opening, totals);
+  showAmount(get('income'), income, '원');
+  showAmount(get('expense'), expense, '원');
+  showAmount(get('balance'), income - expense, '원');
+  showAmount(get('closing'), sum(current), '원');
+  get('opening-date').textContent = dayLabel(displayedMonth + '-01');
+  showSummaryRow('monthly', [...totals, income - expense]);
+  showSummaryRow('opening', [...opening, sum(opening)]);
+  showSummaryRow('current', [...current, sum(current)]);
 }
 
 function insertSaved(record) {
@@ -183,8 +207,10 @@ async function review(record, card, decision) {
     const result = await api('/api/staff/ledger/' + record.id + '/review', 'POST', {decision});
     card.remove();
     showApprovalCount();
-    if (approve && result.entry_date.slice(0, 7) === displayedMonth) {
-      insertSaved(result);
+    if (approve) {
+      const month = result.entry_date.slice(0, 7);
+      if (month === displayedMonth) insertSaved(result);
+      if (month < displayedMonth) opening = addNet(opening, result.amounts);
       showTotals();
     }
     message(approve ? result.entry_date + ' 거래를 승인해 가계부에 반영했습니다.' : '거래 요청을 반려했습니다.');
@@ -265,6 +291,10 @@ async function loadMonth(month = displayedMonth) {
   try {
     const [year, m] = month.split('-');
     const result = await api('/api/staff/ledger/' + year + '/' + m);
+    if (!Array.isArray(result.opening) || result.opening.length !== 3) {
+      throw Error('전월 이월금을 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.');
+    }
+    opening = result.opening;
     today = result.today;
     saved = result.entries;
     if (manager) {

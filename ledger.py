@@ -70,8 +70,17 @@ class Review(BaseModel):
 
 
 def entries_between(start, end, include_pending=False):
+    """Read opening balances and transactions from the same database snapshot."""
     with connect() as db:
-        return db.execute("""
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        opening = db.execute("""
+            SELECT COALESCE(SUM(amounts[1]), 0) - COALESCE(SUM(amounts[4]), 0) AS transfer,
+                   COALESCE(SUM(amounts[2]), 0) - COALESCE(SUM(amounts[5]), 0) AS card,
+                   COALESCE(SUM(amounts[3]), 0) - COALESCE(SUM(amounts[6]), 0) AS cash
+            FROM codenote_ledger
+            WHERE NOT deleted AND approval_status = 'approved' AND entry_date < %s
+        """, (start,)).fetchone()
+        rows = db.execute("""
             SELECT id, entry_date, item, amounts, revision, approval_status FROM codenote_ledger
             WHERE NOT deleted AND (
                 (approval_status = 'approved' AND entry_date >= %s AND entry_date < %s)
@@ -79,6 +88,7 @@ def entries_between(start, end, include_pending=False):
             )
             ORDER BY entry_date, created_at, id
         """, (start, end, include_pending)).fetchall()
+    return [int(opening[key]) for key in ("transfer", "card", "cash")], rows
 
 
 @router.get("/staff/ledger")
@@ -105,8 +115,9 @@ def month_entries(year, month, response, include_pending):
     start = date(year, month, 1)
     end = date(year + month // 12, month % 12 + 1, 1)
     response.headers.update(PRIVATE)
-    rows = entries_between(start, end, include_pending)
-    return {"today": today_kst(), "entries": [r for r in rows if r["approval_status"] == "approved"],
+    opening, rows = entries_between(start, end, include_pending)
+    return {"today": today_kst(), "opening": opening,
+            "entries": [r for r in rows if r["approval_status"] == "approved"],
             "pending": [r for r in rows if r["approval_status"] == "pending"]}
 
 
@@ -203,8 +214,8 @@ def delete_entry(entry_id: UUID, revision: Annotated[int, Query(ge=1)], tasks: B
 @router.get("/staff/ledger/export/{year}", dependencies=[Depends(require_ledger_manager)])
 @router.get("/api/mobile/ledger/export/{year}", dependencies=[Depends(full_admin)])
 def download_ledger(year: Year):
-    rows = entries_between(date(year, 1, 1), date(year + 1, 1, 1))
+    opening, rows = entries_between(date(year, 1, 1), date(year + 1, 1, 1))
     name = quote(f"CodeNote 가계부 {year}년.xlsx")
-    return Response(export_year(year, rows),
+    return Response(export_year(year, rows, opening),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={**PRIVATE, "Content-Disposition": f"attachment; filename*=UTF-8''{name}"})
