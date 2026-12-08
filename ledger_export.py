@@ -30,7 +30,7 @@ def summary_cell(cell, style, data, formula=None):
 
 
 def fill_summary(rows, year, month, totals, opening):
-    monthly, carry, current = rows[14], rows[15], rows[16]
+    carry, current, monthly = rows[12], rows[13], rows[16]
     summary_cell(monthly[1], 23, "당월 계")
     for i, ref in enumerate(("C4", "C5", "C6", "E4", "E5", "E6")):
         summary_cell(monthly[i + 2], 26 if i < 3 else 27, totals[i], ref)
@@ -42,14 +42,14 @@ def fill_summary(rows, year, month, totals, opening):
     closing = []
     for i, (method, col) in enumerate(zip(("계좌이체", "카드", "현금"), "DFH")):
         j = 2 + 2 * i
-        previous = f"'{month - 1}월'!{col}16" if month > 1 else None
+        previous = f"'{month - 1}월'!{col}13" if month > 1 else None
         closing.append(opening[i] + totals[i] - totals[i + 3])
         summary_cell(carry[j], 10, method)
         summary_cell(carry[j + 1], 15, opening[i], previous)
         summary_cell(current[j], 23, method)
-        summary_cell(current[j + 1], 28, closing[i], f"{col}15+G{i + 4}")
-    summary_cell(carry[8], 15, sum(opening), "SUM(D15,F15,H15)")
-    summary_cell(current[8], 28, sum(closing), "SUM(D16,F16,H16)")
+        summary_cell(current[j + 1], 28, closing[i], f"{col}12+G{i + 4}")
+    summary_cell(carry[8], 15, sum(opening), "SUM(D12,F12,H12)")
+    summary_cell(current[8], 28, sum(closing), "SUM(D13,F13,H13)")
     return closing
 
 
@@ -57,9 +57,19 @@ def fill_sheet(xml, year, month, entries, opening):
     sheet = ET.fromstring(xml)
     grid = sheet.find(NS + "sheetData")
     rows = {int(row.get("r")): row for row in grid}
+    # Place balances above the two template header rows, keeping transactions at row 17.
+    grid[11:15] = [rows[14], rows[15], rows[12], rows[13]]
+    for number, row in enumerate(grid[11:15], 12):
+        rows[number] = row
+        row.set("r", str(number))
+        for column, cell in zip("ABCDEFGHI", row):
+            cell.set("r", f"{column}{number}")
+    for merge in sheet.find(NS + "mergeCells"):
+        ref = merge.get("ref")
+        if ref[1:3] == "12":
+            merge.set("ref", ref.replace("12", "14").replace("13", "15"))
     value(rows[1].find(f"{NS}c[@r='G1']"), f"{year}년 {month}월", "str")
     totals = [0] * 6
-    # Rows 14–16 are read-only summaries on the web and excluded from Excel totals.
     last = max(516, 16 + len(entries))
     sheet.find(f".//{NS}pane").attrib.update(ySplit="16", topLeftCell="A17")
     sheet.find(f".//{NS}selection").attrib.update(activeCell="B17", sqref="B17")

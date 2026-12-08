@@ -43,24 +43,7 @@
       <p class="hint">{% if manager %}거래일을 선택하고 행마다 저장하세요.{% else %}거래일과 금액을 입력하고 ‘승인 요청’을 누르세요. 승인되면 해당 월 가계부에 반영됩니다.{% endif %} Tab으로 옆 칸, Enter로 아래 칸으로 이동할 수 있습니다.</p>
       {% set methods = ['계좌이체','카드','현금'] %}
       <div class="scroll"><table>
-        <thead><tr>
-          <th rowspan="2" scope="col">날짜</th><th rowspan="2" scope="col">항목</th>
-          <th colspan="3" class="in" scope="colgroup">수입</th>
-          <th colspan="3" class="out" scope="colgroup">지출</th>
-          <th rowspan="2" scope="col">계</th><th rowspan="2" scope="col">작업</th>
-        </tr><tr>
-          {% for direction in ['수입','지출'] %}{% for method in methods %}
-            <th scope="col" class="{{ 'in' if direction == '수입' else 'out' }}">{{ method }}</th>
-          {% endfor %}{% endfor %}
-        </tr></thead>
-        <tbody class="summary">
-          <tr id="monthly">
-            <th colspan="2" scope="row">당월 계</th>
-            {% for direction in ['in','out'] %}{% for method in methods %}
-              <td class="{{ direction }}" data-value>—</td>
-            {% endfor %}{% endfor %}
-            <td data-value>—</td><td></td>
-          </tr>
+        <thead class="summary">
           {% for key, title in [('opening', '전월 이월'), ('current', '현재 잔액')] %}
           <tr id="{{ key }}">
             <td>{% if key == 'opening' %}<span id="opening-date"></span>{% endif %}</td>
@@ -71,6 +54,25 @@
             <td data-value>—</td><td></td>
           </tr>
           {% endfor %}
+          <tr>
+            <th rowspan="2" scope="col">날짜</th><th rowspan="2" scope="col">항목</th>
+            <th colspan="3" class="in" scope="colgroup">수입</th>
+            <th colspan="3" class="out" scope="colgroup">지출</th>
+            <th rowspan="2" scope="col">계</th><th rowspan="2" scope="col">작업</th>
+          </tr><tr>
+            {% for direction in ['수입','지출'] %}{% for method in methods %}
+              <th scope="col" class="{{ 'in' if direction == '수입' else 'out' }}">{{ method }}</th>
+            {% endfor %}{% endfor %}
+          </tr>
+        </thead>
+        <tbody class="summary">
+          <tr id="monthly">
+            <th colspan="2" scope="row">당월 계</th>
+            {% for direction in ['in','out'] %}{% for method in methods %}
+              <td class="{{ direction }}" data-value>—</td>
+            {% endfor %}{% endfor %}
+            <td data-value>—</td><td></td>
+          </tr>
         </tbody>
         <tbody id="rows"></tbody>
       </table></div>
