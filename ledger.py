@@ -106,6 +106,26 @@ def staff_month(year: Year, month: Month, response: Response, session=Depends(re
     return month_entries(year, month, response, session.ledger_manager)
 
 
+@router.get("/api/staff/ledger/calendar/{year}/{month}", dependencies=[Depends(require_ledger_manager)])
+def staff_calendar(year: Year, month: Month, response: Response):
+    start = date(year, month, 1)
+    end = date(year + month // 12, month % 12 + 1, 1)
+    response.headers.update(PRIVATE)
+    with connect() as db:
+        days = db.execute("""
+            SELECT entry_date,
+                   SUM(COALESCE(amounts[1], 0) + COALESCE(amounts[2], 0) + COALESCE(amounts[3], 0)) AS income,
+                   SUM(COALESCE(amounts[4], 0) + COALESCE(amounts[5], 0) + COALESCE(amounts[6], 0)) AS expense
+            FROM codenote_ledger
+            WHERE approval_status = 'approved' AND NOT deleted AND entry_date >= %s AND entry_date < %s
+            GROUP BY entry_date ORDER BY entry_date
+        """, (start, end)).fetchall()
+    return {"today": today_kst(), "days": [
+        {"date": row["entry_date"], "income": str(row["income"]), "expense": str(row["expense"])}
+        for row in days
+    ]}
+
+
 @router.get("/api/mobile/ledger/{year:int}/{month:int}", dependencies=[Depends(full_admin)])
 def mobile_month(year: Year, month: Month, response: Response):
     return month_entries(year, month, response, True)

@@ -35,3 +35,23 @@ td select{font:inherit;color:inherit;max-width:100%;border:1px solid #b9c9ce;bor
 #approvals{margin-top:20px}#approval-count{font-size:15px}
 #approval-list article{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #dce5e8;padding:12px 0}
 #approval-list article>div:first-child{overflow-wrap:anywhere}#approval-list article>div:last-child{display:flex;gap:6px}
+
+#calendar-toggle[aria-pressed=true]{background:#185e58;color:white;border-color:#185e58;font-weight:700}
+.calendar-heading{display:flex;align-items:baseline;justify-content:space-between;margin:16px 0 10px}
+.calendar-heading span{font-size:13px;color:#4e6674}
+.calendar-scroll{border:1px solid #cad8dc;border-radius:7px;overflow:hidden}
+.calendar{min-width:0;table-layout:fixed}
+.calendar td{vertical-align:top;text-align:left;white-space:normal;padding:6px;height:92px}
+.calendar tr:last-child td{border-bottom:0}
+.calendar td.outside-month{background:#f5f8f9}
+.calendar time{display:inline-grid;place-items:center;min-width:24px;height:24px;font-size:14px;font-weight:650}
+.calendar time[aria-current=date]{background:#185e58;color:white;border-radius:50%}
+.calendar-income,.calendar-expense{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:0 4px;margin-top:3px;padding:2px 4px;border-radius:4px;font-size:13px}
+.calendar-income{background:#e8f5ef;color:#155d54}
+.calendar-expense{background:#faedef;color:#8f3442}
+.calendar strong{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){
+  .calendar td{padding:3px 2px;height:78px}
+  .calendar-income,.calendar-expense{display:block;padding:2px;font-size:12px}
+  .calendar strong{display:block;line-height:1.25}
+}

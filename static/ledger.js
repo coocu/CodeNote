@@ -6,6 +6,7 @@ const monthButtons = document.querySelectorAll('[data-month]');
 const manager = document.body.dataset.manager === 'yes';
 let today = document.body.dataset.today;
 let displayedMonth = today.slice(0, 7);
+let calendarMonth = null;
 let saved = [];
 let opening = [0, 0, 0];
 const labels = ['항목', '수입 계좌이체', '수입 카드', '수입 현금', '지출 계좌이체', '지출 카드', '지출 현금'];
@@ -29,7 +30,9 @@ async function api(path, method = 'GET', data) {
   }
   if (response.status === 401) {
     get('login').hidden = false;
-    throw Error('인증 시간이 끝났습니다. 새 창에서 인증한 뒤 다시 시도해 주세요.');
+    const error = Error('인증 시간이 끝났습니다. 새 창에서 인증한 뒤 다시 시도해 주세요.');
+    error.status = 401;
+    throw error;
   }
   if (result.detail?.code === 'date_changed') {
     today = result.detail.today;
@@ -285,6 +288,20 @@ async function deleteRow(row) {
   }
 }
 
+function selectMonth(month) {
+  const [year, m] = month.split('-');
+  get('year').textContent = year + '년';
+  get('previous-year').disabled = Number(year) <= 1901;
+  get('next-year').disabled = Number(year) >= 9998;
+  for (const button of monthButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.month === m));
+  }
+  if (manager) {
+    get('export').href = '/staff/ledger/export/' + year;
+    get('export').textContent = year + '년 엑셀 내려받기';
+  }
+}
+
 async function loadMonth(month = displayedMonth) {
   if (grid.querySelector('.dirty') && !confirm('저장하지 않은 입력을 버리고 장부를 불러올까요?')) return;
   get('sheet').disabled = true;
@@ -297,18 +314,9 @@ async function loadMonth(month = displayedMonth) {
     opening = result.opening;
     today = result.today;
     saved = result.entries;
-    if (manager) {
-      showApprovals(result.pending || []);
-      get('export').href = '/staff/ledger/export/' + year;
-      get('export').textContent = year + '년 엑셀 내려받기';
-    }
+    if (manager) showApprovals(result.pending || []);
     displayedMonth = month;
-    get('year').textContent = year + '년';
-    get('previous-year').disabled = Number(year) <= 1901;
-    get('next-year').disabled = Number(year) >= 9998;
-    for (const button of monthButtons) {
-      button.setAttribute('aria-pressed', String(button.dataset.month === m));
-    }
+    selectMonth(month);
     grid.replaceChildren();
     saved.forEach(appendRow);
     ensureDraft();
@@ -319,6 +327,86 @@ async function loadMonth(month = displayedMonth) {
   } finally {
     get('sheet').disabled = false;
   }
+}
+
+function calendarAmount(label, raw) {
+  const line = document.createElement('div');
+  line.className = label === '수입' ? 'calendar-income' : 'calendar-expense';
+  const kind = document.createElement('span');
+  kind.textContent = label;
+  const amount = document.createElement('strong');
+  amount.textContent = format.format(BigInt(raw));
+  line.append(kind, amount);
+  return line;
+}
+
+function drawCalendar(month, days, currentDate) {
+  const [year, m] = month.split('-').map(Number);
+  const firstWeekday = new Date(Date.UTC(year, m - 1, 1)).getUTCDay();
+  const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  const byDate = new Map(days.map(day => [day.date, day]));
+  const body = document.createDocumentFragment();
+  for (let start = 1 - firstWeekday; start <= lastDay; start += 7) {
+    const week = document.createElement('tr');
+    for (let day = start; day < start + 7; day++) {
+      const cell = week.insertCell();
+      if (day < 1 || day > lastDay) {
+        cell.className = 'outside-month';
+        continue;
+      }
+      const iso = month + '-' + String(day).padStart(2, '0');
+      const date = document.createElement('time');
+      date.dateTime = iso;
+      date.textContent = day;
+      if (iso === currentDate) date.setAttribute('aria-current', 'date');
+      cell.append(date);
+      const amounts = byDate.get(iso);
+      if (amounts && amounts.income !== '0') cell.append(calendarAmount('수입', amounts.income));
+      if (amounts && amounts.expense !== '0') cell.append(calendarAmount('지출', amounts.expense));
+    }
+    body.append(week);
+  }
+  get('calendar-days').replaceChildren(body);
+  get('calendar-title').textContent = year + '년 ' + m + '월';
+}
+
+function displayCalendar(month) {
+  calendarMonth = month;
+  const active = month !== null;
+  get('calendar-view').hidden = !active;
+  get('ledger-view').hidden = active;
+  get('calendar-toggle').setAttribute('aria-pressed', String(active));
+  selectMonth(month ?? displayedMonth);
+}
+
+async function loadCalendar(month) {
+  if (!manager || get('sheet').disabled) return;
+  get('sheet').disabled = true;
+  try {
+    const result = await api('/api/staff/ledger/calendar/' + month.replace('-', '/'));
+    drawCalendar(month, result.days, result.today);
+    displayCalendar(month);
+    message(result.days.length ? '' : '이 달에 저장된 거래가 없습니다.');
+  } catch (error) {
+    if (error.status === 401 || error.status === 403) {
+      get('calendar-days').replaceChildren();
+      displayCalendar(null);
+      if (error.status === 403) get('calendar-toggle').hidden = true;
+    }
+    message(error.message, true);
+  } finally {
+    get('sheet').disabled = false;
+  }
+}
+
+if (manager) {
+  get('calendar-toggle').addEventListener('click', async () => {
+    if (calendarMonth === null) return loadCalendar(displayedMonth);
+    const selected = calendarMonth;
+    displayCalendar(null);
+    message('');
+    if (selected !== displayedMonth) await loadMonth(selected);
+  });
 }
 
 grid.addEventListener('input', e => {
@@ -368,17 +456,24 @@ grid.addEventListener('paste', e => {
 window.addEventListener('beforeunload', e => {
   if (grid.querySelector('.dirty')) { e.preventDefault(); e.returnValue = ''; }
 });
+function navigateMonth(month) {
+  if (calendarMonth) return loadCalendar(month);
+  return loadMonth(month);
+}
+
 for (const button of monthButtons) {
   button.addEventListener('click', () => {
-    const month = displayedMonth.slice(0, 5) + button.dataset.month;
-    if (month !== displayedMonth) loadMonth(month);
+    const selected = calendarMonth ?? displayedMonth;
+    const month = selected.slice(0, 5) + button.dataset.month;
+    if (month !== selected) navigateMonth(month);
   });
 }
 function changeYear(offset) {
-  const year = Number(displayedMonth.slice(0, 4)) + offset;
-  loadMonth(year + displayedMonth.slice(4));
+  const selected = calendarMonth ?? displayedMonth;
+  const year = Number(selected.slice(0, 4)) + offset;
+  navigateMonth(year + selected.slice(4));
 }
 get('previous-year').addEventListener('click', () => changeYear(-1));
 get('next-year').addEventListener('click', () => changeYear(1));
-get('reload').addEventListener('click', () => loadMonth());
+get('reload').addEventListener('click', () => navigateMonth(calendarMonth ?? displayedMonth));
 loadMonth();
