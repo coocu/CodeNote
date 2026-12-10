@@ -13,7 +13,7 @@ from ledger_mobile import full_admin
 from ledger_push import enqueue, wake
 from database import connect
 from ledger_export import export_year
-from staff_sessions import require_ledger_manager, require_staff, staff_session
+from staff_sessions import ledger_session, require_ledger, require_ledger_manager
 
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
@@ -93,7 +93,7 @@ def entries_between(start, end, include_pending=False):
 
 @router.get("/staff/ledger")
 def ledger_page(request: Request):
-    session = staff_session(request)
+    session = ledger_session(request)
     if not session:
         return RedirectResponse("/?contact=ledger", status_code=303, headers=PRIVATE)
     return templates.TemplateResponse(request=request, name="ledger.html", headers=PRIVATE, context={
@@ -102,7 +102,7 @@ def ledger_page(request: Request):
 
 
 @router.get("/api/staff/ledger/{year}/{month}")
-def staff_month(year: Year, month: Month, response: Response, session=Depends(require_staff)):
+def staff_month(year: Year, month: Month, response: Response, session=Depends(require_ledger)):
     return month_entries(year, month, response, session.ledger_manager)
 
 
@@ -142,7 +142,7 @@ def month_entries(year, month, response, include_pending):
 
 
 @router.post("/api/staff/ledger")
-def staff_create(entry: NewEntry, tasks: BackgroundTasks, session=Depends(require_staff)):
+def staff_create(entry: NewEntry, tasks: BackgroundTasks, session=Depends(require_ledger)):
     return create_entry(entry, tasks, session.ledger_manager)
 
 

@@ -2,8 +2,10 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
+from uuid import UUID
 
 from fastapi import HTTPException, Request
+import database
 
 STAFF_SESSION_COOKIE = "codenote_staff_session"
 STAFF_SESSION_SECONDS = 30 * 60
@@ -13,19 +15,24 @@ STAFF_SESSION_SECONDS = 30 * 60
 class StaffSession:
     expires_at: float
     ledger_manager: bool
+    ledger_key_id: UUID | None
 
 
 _sessions = {}
 _lock = threading.Lock()
 
 
-def issue_staff_session(approved_code):
+def is_ledger_security_key(code):
+    return code == "codenote.kyh"
+
+
+def issue_staff_session(approved_code, ledger_key_id=None):
     now = time.time()
     token = secrets.token_urlsafe(32)
     with _lock:
         for expired in [key for key, value in _sessions.items() if value.expires_at <= now]:
             del _sessions[expired]
-        _sessions[token] = StaffSession(now + STAFF_SESSION_SECONDS, "codenote" in approved_code.lower())
+        _sessions[token] = StaffSession(now + STAFF_SESSION_SECONDS, is_ledger_security_key(approved_code), ledger_key_id)
     return token
 
 
@@ -35,13 +42,21 @@ def staff_session(request: Request):
         return session if session and session.expires_at > time.time() else None
 
 
-def require_staff(request: Request):
+def ledger_session(request: Request):
     session = staff_session(request)
+    if session and (session.ledger_manager or
+                    (session.ledger_key_id is not None and database.ledger_key_exists(session.ledger_key_id))):
+        return session
+    return None
+
+
+def require_ledger(request: Request):
+    session = ledger_session(request)
     if not session:
-        raise HTTPException(401, "직원 인증이 필요합니다.")
+        raise HTTPException(401, "가계부 인증이 필요합니다.")
     return session
 
 
 def require_ledger_manager(request: Request):
-    if not require_staff(request).ledger_manager:
+    if not require_ledger(request).ledger_manager:
         raise HTTPException(403, "가계부 관리 권한이 필요합니다.")

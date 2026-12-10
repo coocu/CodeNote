@@ -192,6 +192,10 @@
     .recruit-closed-box .admin-popup-button{min-width:160px}
 
     .admin-menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:680px;margin:0 auto}
+    .admin-menu-grid.with-ledger-keys{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .ledger-key-list{display:grid;gap:8px;margin:12px 0;padding:0;list-style:none}
+    .ledger-key-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
+    #ledger-key-form label{display:block;margin-bottom:10px}
     .admin-menu-button{min-height:78px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;font:inherit;font-size:17px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05)}
     .admin-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
     .staff-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:760px;margin:0 auto}
@@ -830,6 +834,23 @@
       <div class="admin-menu-grid">
         <button class="admin-menu-button" type="button" data-modal-target="contact-admin-notice">공지</button>
         <button class="admin-menu-button" type="button" data-modal-target="contact-admin-recruit">인재채용</button>
+        <button class="admin-menu-button" id="ledger-key-menu" type="button" data-modal-target="contact-admin-ledger-keys" hidden>가계부 승인키</button>
+      </div>
+    </section>
+
+    <section class="home-modal-panel" data-modal-panel="contact-admin-ledger-keys" hidden>
+      <button class="back-mini" type="button" data-modal-target="contact-admin-control">← 코드노트 관리자</button>
+      <div class="section-heading modal-heading"><h2>가계부 승인키</h2></div>
+      <div class="admin-control-card">
+        <form id="ledger-key-form">
+          <label>인증키<input class="admin-auth-input" name="code" type="password" autocomplete="off" maxlength="256" required></label>
+          <label>메모 (선택)<input class="admin-auth-input" name="label" type="text" placeholder="직원 이름 등" maxlength="80"></label>
+          <button class="admin-save-button" type="submit">승인키 등록</button>
+        </form>
+        <p class="admin-control-note">등록한 키가 인증키 서버에서 활성 상태일 때 가계부에 로그인할 수 있습니다.</p>
+        <h3>등록된 승인키</h3>
+        <ul class="ledger-key-list" id="ledger-key-list"></ul>
+        <p id="ledger-key-message" role="status"></p>
       </div>
     </section>
 
@@ -1050,6 +1071,10 @@
   const adminKeyInput = document.getElementById('recruit-admin-key');
   const adminAuthError = document.getElementById('recruit-admin-auth-error');
   const adminConfirm = document.getElementById('recruit-admin-confirm');
+  const ledgerKeyMenu = document.getElementById('ledger-key-menu');
+  const ledgerKeyForm = document.getElementById('ledger-key-form');
+  const ledgerKeyList = document.getElementById('ledger-key-list');
+  const ledgerKeyMessage = document.getElementById('ledger-key-message');
   const statusBadge = document.getElementById('recruit-status-badge');
   const stateButtons = document.querySelectorAll('[data-recruit-state]');
   const onceButton = document.getElementById('recruit-once-button');
@@ -1106,10 +1131,18 @@
     dialog.scrollTop = 0;
 
     if (target === 'contact-admin-auth') {
+      ledgerKeyMenu.hidden = true;
+      ledgerKeyMenu.parentElement.classList.remove('with-ledger-keys');
       adminAuthError.hidden = true;
       adminAuthError.textContent = '';
       adminKeyInput.value = '';
       setTimeout(() => adminKeyInput.focus(), 30);
+    }
+    if (target === 'contact-admin-ledger-keys') {
+      ledgerKeyForm.reset();
+      ledgerKeyList.replaceChildren();
+      ledgerKeyMessage.textContent = '';
+      loadLedgerKeys().catch(error => { ledgerKeyMessage.textContent = error.message; });
     }
     if (target === 'staff-auth' || target === 'ledger-auth') {
       const staffAuthError = activePanel.querySelector('.admin-popup-error');
@@ -1214,7 +1247,7 @@
     staffEntryButton.addEventListener('click', () => openStaffPanel('staff-home'));
   }
 
-  function bindStaffLogin(staffAuthForm, onSuccess) {
+  function bindStaffLogin(staffAuthForm, endpoint, onSuccess) {
     const staffAuthKey = staffAuthForm.querySelector('input[type="password"]');
     const staffAuthError = staffAuthForm.querySelector('.admin-popup-error');
     const staffAuthConfirm = staffAuthForm.querySelector('button[type="submit"]');
@@ -1233,15 +1266,15 @@
       staffAuthConfirm.disabled = true;
       staffAuthConfirm.textContent = '확인 중...';
       try {
-        const response = await fetch('/api/staff/auth', {
+        const response = await fetch(endpoint, {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({code})
         });
         if (!response.ok) {
-          staffAuthError.textContent = response.status === 502
+          staffAuthError.textContent = response.status >= 500
             ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.'
-            : '유효한 인증키가 아닙니다.';
+            : (staffAuthForm.id === 'ledger-auth-form' ? '가계부에 등록된 활성 인증키를 확인해 주세요.' : '유효한 인증키가 아닙니다.');
           staffAuthError.hidden = false;
           return;
         }
@@ -1257,8 +1290,67 @@
     });
   }
 
-  bindStaffLogin(document.getElementById('staff-auth-form'), () => openModal('staff-home'));
-  bindStaffLogin(document.getElementById('ledger-auth-form'), () => window.location.replace('/staff/ledger'));
+  bindStaffLogin(document.getElementById('staff-auth-form'), '/api/staff/auth', () => openModal('staff-home'));
+  bindStaffLogin(document.getElementById('ledger-auth-form'), '/api/staff/ledger-auth', () => window.location.replace('/staff/ledger'));
+
+  async function ledgerKeyRequest(path, options = {}) {
+    const res = await fetch('/api/recruit/ledger-keys' + path, {cache:'no-store', ...options});
+    if (res.status === 401 || res.status === 403) {
+      openModal('contact-admin-auth');
+      adminAuthError.textContent = '보안키로 다시 인증해 주세요.';
+      adminAuthError.hidden = false;
+      throw new Error(adminAuthError.textContent);
+    }
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : '요청을 처리하지 못했습니다.');
+    return data;
+  }
+
+  async function loadLedgerKeys() {
+    const {keys} = await ledgerKeyRequest('');
+    ledgerKeyList.replaceChildren();
+    for (const key of keys) {
+      const row = document.createElement('li');
+      const title = key.label || ('승인키 ' + key.id.slice(0, 8));
+      const registered = new Date(key.created_at).toLocaleString('ko-KR', {timeZone:'Asia/Seoul'});
+      row.textContent = title + ' · ' + registered;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'admin-popup-button';
+      remove.textContent = '해제';
+      remove.onclick = async () => {
+        if (!confirm(title + '의 가계부 접근을 해제할까요?')) return;
+        remove.disabled = true;
+        try {
+          await ledgerKeyRequest('/' + encodeURIComponent(key.id), {method:'DELETE'});
+          await loadLedgerKeys();
+          ledgerKeyMessage.textContent = '접근을 해제했습니다.';
+        } catch (error) { ledgerKeyMessage.textContent = error.message; }
+        finally { remove.disabled = false; }
+      };
+      row.append(remove);
+      ledgerKeyList.append(row);
+    }
+    if (!keys.length) {
+      const empty = document.createElement('li');
+      empty.textContent = '등록된 승인키가 없습니다.';
+      ledgerKeyList.append(empty);
+    }
+  }
+
+  ledgerKeyForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = ledgerKeyForm.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+      await ledgerKeyRequest('', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({code:ledgerKeyForm.elements.code.value.trim(), label:ledgerKeyForm.elements.label.value.trim()})});
+      ledgerKeyForm.reset();
+      await loadLedgerKeys();
+      ledgerKeyMessage.textContent = '승인키를 등록했습니다.';
+    } catch (error) { ledgerKeyMessage.textContent = error.message; }
+    finally { submit.disabled = false; }
+  });
 
   if (staffForensicsAuthForm) {
     staffForensicsAuthForm.addEventListener('submit', async (event) => {
@@ -1392,6 +1484,8 @@
         }
         setAdminStatus(data.recruitEnabled === true);
         setNoticeStatus(data.noticeEnabled === true, data.noticeContent || '');
+        ledgerKeyMenu.hidden = data.canManageLedgerKeys !== true;
+        ledgerKeyMenu.parentElement.classList.toggle('with-ledger-keys', !ledgerKeyMenu.hidden);
         openModal('contact-admin-control');
       } catch (_) {
         adminAuthError.textContent = '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.';

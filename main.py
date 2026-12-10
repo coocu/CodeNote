@@ -13,6 +13,7 @@ import unicodedata
 from urllib import request as urllib_request
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
+from uuid import UUID
 
 from contextlib import asynccontextmanager
 from psycopg import OperationalError
@@ -23,8 +24,8 @@ import ledger_mobile
 import ledger_push
 import store_materials
 from ledger import router as ledger_router
-from staff_sessions import (STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, issue_staff_session,
-                           staff_session)
+from staff_sessions import (STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, is_ledger_security_key,
+                            issue_staff_session, staff_session)
 
 
 @asynccontextmanager
@@ -76,31 +77,36 @@ CODENOTE_FORENSICS_DOWNLOAD_URL = "https://github.com/coocu/CodeNote/releases/do
 
 _recruit_lock = threading.RLock()
 _recruit_admin_sessions = {}
+_ledger_key_admin_sessions = {}
 _recruit_once_tokens = {}
 
 
 def _cleanup_recruit_tokens():
     now = time.time()
-    for store in (_recruit_admin_sessions, _recruit_once_tokens):
+    for store in (_recruit_admin_sessions, _recruit_once_tokens, _ledger_key_admin_sessions):
         expired = [token for token, expires_at in store.items() if expires_at <= now]
         for token in expired:
             store.pop(token, None)
 
 
-def _issue_admin_session():
+def _issue_admin_session(can_manage_ledger_keys):
     with _recruit_lock:
         _cleanup_recruit_tokens()
         token = secrets.token_urlsafe(32)
         _recruit_admin_sessions[token] = time.time() + RECRUIT_ADMIN_SESSION_SECONDS
+        if can_manage_ledger_keys:
+            _ledger_key_admin_sessions[token] = _recruit_admin_sessions[token]
         return token
 
 
-def _require_admin_session(request: Request):
+def _require_admin_session(request: Request, *, ledger_keys=False):
     token = request.cookies.get(RECRUIT_ADMIN_COOKIE, "")
     with _recruit_lock:
         _cleanup_recruit_tokens()
         if not token or token not in _recruit_admin_sessions:
             raise HTTPException(status_code=401, detail="admin_auth_required")
+        if ledger_keys and token not in _ledger_key_admin_sessions:
+            raise HTTPException(status_code=403, detail="가계부 승인키를 관리할 권한이 없습니다.")
 
 
 def _issue_once_token():
@@ -142,15 +148,8 @@ def _check_poket_auth(code: str):
         with urllib_request.urlopen(req, timeout=10) as response:
             body = response.read().decode("utf-8")
     except HTTPError as exc:
-        try:
-            body = exc.read().decode("utf-8")
-        except Exception:
-            body = ""
-        if body:
-            try:
-                return json.loads(body)
-            except json.JSONDecodeError:
-                pass
+        if exc.code in (400, 401, 403, 404, 422):
+            return {"status": "invalid"}
         raise HTTPException(status_code=502, detail="auth_server_error") from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise HTTPException(status_code=502, detail="auth_server_unavailable") from exc
@@ -159,11 +158,17 @@ def _check_poket_auth(code: str):
         data = json.loads(body)
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=502, detail="invalid_auth_server_response") from exc
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict) or data.get("enabled", True) is not True or data.get("deletedAt"):
+        return {"status": "invalid"}
+    return data
 
 
 class RecruitAdminAuthRequest(BaseModel):
     code: str
+
+
+class LedgerKeyRegistration(RecruitAdminAuthRequest):
+    label: str = ""
 
 
 class RecruitStateRequest(BaseModel):
@@ -362,6 +367,23 @@ def staff_status(request: Request):
 @app.post("/api/staff/auth")
 def staff_auth(req: RecruitAdminAuthRequest):
     code = (req.code or "").strip()
+    return _staff_login(code)
+
+
+@app.post("/api/staff/ledger-auth")
+def ledger_auth(req: RecruitAdminAuthRequest):
+    code = req.code.strip()
+    if not 1 <= len(code) <= 256:
+        raise HTTPException(401, "등록된 활성 가계부 인증키를 확인해 주세요.")
+    key_id = None
+    if not is_ledger_security_key(code):
+        key_id = database.lookup_ledger_key(code)
+        if key_id is None:
+            raise HTTPException(401, "등록된 활성 가계부 인증키를 확인해 주세요.")
+    return _staff_login(code, key_id)
+
+
+def _staff_login(code, ledger_key_id=None):
     if not code:
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
@@ -369,7 +391,7 @@ def staff_auth(req: RecruitAdminAuthRequest):
     if result.get("status") != "approved" or not result.get("token"):
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
-    staff_token = issue_staff_session(code)
+    staff_token = issue_staff_session(code, ledger_key_id)
     response = JSONResponse({"status": "ok"})
     response.set_cookie(
         STAFF_SESSION_COOKIE,
@@ -487,13 +509,15 @@ def recruit_admin_auth(req: RecruitAdminAuthRequest):
     if result.get("status") != "approved" or not result.get("token"):
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
-    admin_token = _issue_admin_session()
+    can_manage_ledger_keys = is_ledger_security_key(code)
+    admin_token = _issue_admin_session(can_manage_ledger_keys)
     state = database.site_state()
     response = JSONResponse({
         "status": "ok",
         "recruitEnabled": state["enabled"],
         "noticeEnabled": state["notice_enabled"],
         "noticeContent": state["notice_content"],
+        "canManageLedgerKeys": can_manage_ledger_keys,
     })
     response.set_cookie(
         RECRUIT_ADMIN_COOKIE,
@@ -505,6 +529,33 @@ def recruit_admin_auth(req: RecruitAdminAuthRequest):
         path="/",
     )
     return response
+
+
+@app.get("/api/recruit/ledger-keys")
+def ledger_access_keys(request: Request, response: Response):
+    _require_admin_session(request, ledger_keys=True)
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"keys": database.list_ledger_keys()}
+
+
+@app.post("/api/recruit/ledger-keys")
+def register_ledger_access_key(req: LedgerKeyRegistration, request: Request):
+    _require_admin_session(request, ledger_keys=True)
+    code, label = req.code.strip(), req.label.strip()
+    if not 1 <= len(code) <= 256 or len(label) > 80:
+        raise HTTPException(422, "인증키는 1~256자, 메모는 80자 이내로 입력해 주세요.")
+    if is_ledger_security_key(code):
+        raise HTTPException(409, "보안키는 별도 등록 없이 사용할 수 있습니다.")
+    if not database.register_ledger_key(code, label):
+        raise HTTPException(409, "이미 등록된 가계부 승인키입니다.")
+    return {"status": "ok"}
+
+
+@app.delete("/api/recruit/ledger-keys/{key_id}")
+def remove_ledger_access_key(key_id: UUID, request: Request):
+    _require_admin_session(request, ledger_keys=True)
+    database.remove_ledger_key(key_id)
+    return {"status": "ok"}
 
 
 # 메인 공지 공개 상태/내용 확인

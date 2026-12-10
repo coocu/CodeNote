@@ -1,5 +1,7 @@
 """Shared PostgreSQL storage for the staff ledger and public site settings."""
+import hashlib
 import os
+from uuid import uuid4
 
 import psycopg
 from psycopg.rows import dict_row
@@ -33,6 +35,11 @@ def initialize():
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """)
+        db.execute("""ALTER TABLE codenote_site_state ADD COLUMN IF NOT EXISTS
+            ledger_key_salt UUID NOT NULL DEFAULT gen_random_uuid()""")
+        db.execute("""CREATE TABLE IF NOT EXISTS codenote_ledger_access_keys (
+            id UUID PRIMARY KEY, verifier BYTEA UNIQUE NOT NULL, label TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now())""")
         # Historical entries were posted immediately. Preserve that status across deployments.
         db.execute("""ALTER TABLE codenote_ledger ADD COLUMN IF NOT EXISTS
             approval_status TEXT NOT NULL DEFAULT 'approved'
@@ -79,3 +86,38 @@ def set_notice(enabled, content):
             UPDATE codenote_site_state SET notice_enabled = %s, notice_content = %s
             WHERE id = 1 RETURNING notice_enabled AS enabled, notice_content AS content
         """, (enabled, content)).fetchone()
+
+
+def _ledger_key_verifier(db, code):
+    salt = db.execute("SELECT ledger_key_salt FROM codenote_site_state WHERE id = 1").fetchone()
+    return hashlib.pbkdf2_hmac("sha256", code.encode("utf-8"), salt["ledger_key_salt"].bytes, 600_000)
+
+
+def register_ledger_key(code, label):
+    with connect() as db:
+        return db.execute("""
+            INSERT INTO codenote_ledger_access_keys (id, verifier, label) VALUES (%s, %s, %s)
+            ON CONFLICT (verifier) DO NOTHING RETURNING id
+        """, (uuid4(), _ledger_key_verifier(db, code), label)).fetchone() is not None
+
+
+def lookup_ledger_key(code):
+    with connect() as db:
+        row = db.execute("SELECT id FROM codenote_ledger_access_keys WHERE verifier = %s",
+                         (_ledger_key_verifier(db, code),)).fetchone()
+        return row["id"] if row else None
+
+
+def ledger_key_exists(key_id):
+    with connect() as db:
+        return db.execute("SELECT 1 FROM codenote_ledger_access_keys WHERE id = %s", (key_id,)).fetchone() is not None
+
+
+def list_ledger_keys():
+    with connect() as db:
+        return db.execute("SELECT id, label, created_at FROM codenote_ledger_access_keys ORDER BY created_at, id").fetchall()
+
+
+def remove_ledger_key(key_id):
+    with connect() as db:
+        db.execute("DELETE FROM codenote_ledger_access_keys WHERE id = %s", (key_id,))
