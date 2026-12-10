@@ -380,7 +380,7 @@ function displayCalendar(month) {
 }
 
 async function loadCalendar(month) {
-  if (!manager || get('sheet').disabled) return;
+  if (get('sheet').disabled) return;
   get('sheet').disabled = true;
   try {
     const result = await api('/api/staff/ledger/calendar/' + month.replace('-', '/'));
@@ -399,15 +399,13 @@ async function loadCalendar(month) {
   }
 }
 
-if (manager) {
-  get('calendar-toggle').addEventListener('click', async () => {
-    if (calendarMonth === null) return loadCalendar(displayedMonth);
-    const selected = calendarMonth;
-    displayCalendar(null);
-    message('');
-    if (selected !== displayedMonth) await loadMonth(selected);
-  });
-}
+get('calendar-toggle').addEventListener('click', async () => {
+  if (calendarMonth === null) return loadCalendar(displayedMonth);
+  const selected = calendarMonth;
+  displayCalendar(null);
+  message('');
+  if (selected !== displayedMonth) await loadMonth(selected);
+});
 
 grid.addEventListener('input', e => {
   if (e.target.matches('input:not([readonly])')) dirty(e.target.closest('tr'));

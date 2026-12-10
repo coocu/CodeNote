@@ -106,7 +106,7 @@ def staff_month(year: Year, month: Month, response: Response, session=Depends(re
     return month_entries(year, month, response, session.ledger_manager)
 
 
-@router.get("/api/staff/ledger/calendar/{year}/{month}", dependencies=[Depends(require_ledger_manager)])
+@router.get("/api/staff/ledger/calendar/{year}/{month}", dependencies=[Depends(require_ledger)])
 def staff_calendar(year: Year, month: Month, response: Response):
     start = date(year, month, 1)
     end = date(year + month // 12, month % 12 + 1, 1)

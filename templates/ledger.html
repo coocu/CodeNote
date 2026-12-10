@@ -4,8 +4,8 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>직원 가계부 | CodeNote</title>
-  <link rel="stylesheet" href="/static/ledger.css?v=calendar">
-  <script src="/static/ledger.js?v=calendar" defer></script>
+  <link rel="stylesheet" href="/static/ledger.css?v=calendar2">
+  <script src="/static/ledger.js?v=calendar2" defer></script>
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
@@ -21,15 +21,14 @@
         <button id="reload" type="button">다시 불러오기</button>
         {% if manager %}
         <a id="export" class="outline" href="/staff/ledger/export/{{ today[:4] }}">{{ today[:4] }}년 엑셀 내려받기</a>
-        <button id="calendar-toggle" type="button" aria-pressed="false" aria-controls="calendar-view ledger-view">캘린더로 보기</button>
         {% endif %}
+        <button id="calendar-toggle" type="button" aria-pressed="false" aria-controls="calendar-view ledger-view">캘린더로 보기</button>
       </section>
       <div class="months" role="group" aria-label="조회 월">
         {% for month in range(1, 13) %}
         <button type="button" data-month="{{ '%02d'|format(month) }}" aria-pressed="{{ 'true' if month == today[5:7]|int else 'false' }}">{{ month }}월</button>
         {% endfor %}
       </div>
-      {% if manager %}
       <section id="calendar-view" aria-labelledby="calendar-title" hidden>
         <div class="calendar-heading"><h2 id="calendar-title">캘린더</h2><span>단위 원</span></div>
         <div class="calendar-scroll"><table class="calendar" aria-labelledby="calendar-title">
@@ -37,7 +36,6 @@
           <tbody id="calendar-days"></tbody>
         </table></div>
       </section>
-      {% endif %}
       <div id="ledger-view">
         <section class="totals" aria-label="저장된 월 합계">
           <div>당월 수입<strong id="income">—</strong></div>

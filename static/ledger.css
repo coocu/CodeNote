@@ -36,6 +36,7 @@ td select{font:inherit;color:inherit;max-width:100%;border:1px solid #b9c9ce;bor
 #approval-list article{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid #dce5e8;padding:12px 0}
 #approval-list article>div:first-child{overflow-wrap:anywhere}#approval-list article>div:last-child{display:flex;gap:6px}
 
+body[data-manager=no] #calendar-toggle{margin-inline-start:auto}
 #calendar-toggle[aria-pressed=true]{background:#185e58;color:white;border-color:#185e58;font-weight:700}
 .calendar-heading{display:flex;align-items:baseline;justify-content:space-between;margin:16px 0 10px}
 .calendar-heading span{font-size:13px;color:#4e6674}
