@@ -5,7 +5,7 @@
   <meta name="robots" content="noindex,nofollow">
   <title>직원 가계부 | CodeNote</title>
   <link rel="stylesheet" href="/static/ledger.css?v=safebox1">
-  <script src="/static/ledger.js?v=safebox1" defer></script>
+  <script src="/static/ledger.js?v=safebox2" defer></script>
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
@@ -41,7 +41,7 @@
           <div>당월 수입<strong id="income">—</strong></div>
           <div>당월 지출<strong id="expense">—</strong></div>
           <div>당월 수지<strong id="balance">—</strong></div>
-          <div><span id="closing-label">총 잔액 (이월 포함)</span><strong id="closing">—</strong></div>
+          <div>총 잔액 (이월 포함)<strong id="closing">—</strong></div>
         </section>
         {% if manager %}
         <section id="approvals" aria-labelledby="approval-title" hidden>

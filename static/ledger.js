@@ -160,13 +160,11 @@ function showTotals() {
   const income = sum(totals.slice(0, 3));
   const expense = sum(totals.slice(3));
   const current = addNet(opening, totals);
-  const carried = [...opening];
+  // The safebox is part of total cash. Only the drawer excludes it.
+  const drawerCash = current[2] - (safebox?.balance ?? 0);
   if (safebox) {
-    // Recalculate from approved rows after edits. Never mutate the source amounts.
     safebox.cash = current[2];
-    carried[2] -= safebox.opening;
-    current[2] -= safebox.balance;
-    showAmount(get('box-drawer'), current[2], '원');
+    showAmount(get('box-drawer'), drawerCash, '원');
     showAmount(get('box-balance'), safebox.balance, '원');
     showAmount(get('box-cash'), safebox.cash, '원');
   }
@@ -174,7 +172,6 @@ function showTotals() {
   showAmount(get('income'), income, '원');
   showAmount(get('expense'), expense, '원');
   showAmount(get('balance'), income - expense, '원');
-  get('closing-label').textContent = safebox?.balance ? '총 잔액 (세이프박스 제외)' : '총 잔액 (이월 포함)';
   showAmount(get('closing'), sum(current), '원');
   get('opening-date').textContent = dayLabel(displayedMonth + '-01');
   showSummaryRow('monthly', [...totals, income - expense]);
@@ -182,8 +179,8 @@ function showTotals() {
   const showDrawer = Boolean(safebox?.balance || safebox?.opening);
   cashCell.classList.toggle('drawer-value', showDrawer);
   cashCell.title = '당월 현금 수입 ' + format.format(totals[2]) + '원';
-  if (showDrawer) showAmount(cashCell, current[2]);
-  showSummaryRow('opening', [...carried, sum(carried)]);
+  if (showDrawer) showAmount(cashCell, drawerCash);
+  showSummaryRow('opening', [...opening, sum(opening)]);
   showSummaryRow('current', [...current, sum(current)]);
 }
 
