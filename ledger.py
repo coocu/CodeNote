@@ -69,6 +69,13 @@ class Review(BaseModel):
     decision: Literal["approve", "reject"]
 
 
+class SafeboxTransfer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    change: int = Field(strict=True, ge=-999_999_999_999, le=999_999_999_999)
+    expected_balance: int = Field(strict=True, ge=0)
+    expected_cash: int = Field(strict=True)
+
+
 def entries_between(start, end, include_pending=False):
     """Read opening balances and transactions from the same database snapshot."""
     with connect() as db:
@@ -76,10 +83,14 @@ def entries_between(start, end, include_pending=False):
         opening = db.execute("""
             SELECT COALESCE(SUM(amounts[1]), 0) - COALESCE(SUM(amounts[4]), 0) AS transfer,
                    COALESCE(SUM(amounts[2]), 0) - COALESCE(SUM(amounts[5]), 0) AS card,
-                   COALESCE(SUM(amounts[3]), 0) - COALESCE(SUM(amounts[6]), 0) AS cash
+                   COALESCE(SUM(amounts[3]), 0) - COALESCE(SUM(amounts[6]), 0) AS cash,
+                   COALESCE((SELECT SUM(net_deposit) FROM codenote_ledger_safebox
+                             WHERE month_start < %s), 0) AS box_opening,
+                   COALESCE((SELECT SUM(net_deposit) FROM codenote_ledger_safebox
+                             WHERE month_start < %s), 0) AS box_balance
             FROM codenote_ledger
             WHERE NOT deleted AND approval_status = 'approved' AND entry_date < %s
-        """, (start,)).fetchone()
+        """, (start, end, start)).fetchone()
         rows = db.execute("""
             SELECT id, entry_date, item, amounts, revision, approval_status FROM codenote_ledger
             WHERE NOT deleted AND (
@@ -88,7 +99,9 @@ def entries_between(start, end, include_pending=False):
             )
             ORDER BY entry_date, created_at, id
         """, (start, end, include_pending)).fetchall()
-    return [int(opening[key]) for key in ("transfer", "card", "cash")], rows
+    balances = [int(opening[key]) for key in ("transfer", "card", "cash")]
+    box = {"opening": int(opening["box_opening"]), "balance": int(opening["box_balance"])}
+    return balances, rows, box
 
 
 @router.get("/staff/ledger")
@@ -135,10 +148,58 @@ def month_entries(year, month, response, include_pending):
     start = date(year, month, 1)
     end = date(year + month // 12, month % 12 + 1, 1)
     response.headers.update(PRIVATE)
-    opening, rows = entries_between(start, end, include_pending)
-    return {"today": today_kst(), "opening": opening,
-            "entries": [r for r in rows if r["approval_status"] == "approved"],
+    opening, rows, box = entries_between(start, end, include_pending)
+    approved = [r for r in rows if r["approval_status"] == "approved"]
+    box["cash"] = opening[2] + sum((r["amounts"][2] or 0) - (r["amounts"][5] or 0) for r in approved)
+    return {"today": today_kst(), "opening": opening, "safebox": box,
+            "entries": approved,
             "pending": [r for r in rows if r["approval_status"] == "pending"]}
+
+
+@router.post("/api/staff/ledger/safebox/{year}/{month}", dependencies=[Depends(require_ledger_manager)])
+@router.post("/api/mobile/ledger/safebox/{year:int}/{month:int}", dependencies=[Depends(full_admin)])
+def transfer_safebox(year: Year, month: Month, transfer: SafeboxTransfer, response: Response):
+    if not transfer.change:
+        raise HTTPException(422, "1원 이상 입력해 주세요.")
+    start = date(year, month, 1)
+    response.headers.update(PRIVATE)
+    with connect() as db:
+        # Serialize transfers, including edits to different months that share a carry-over.
+        db.execute("LOCK TABLE codenote_ledger_safebox IN EXCLUSIVE MODE")
+        db.execute("LOCK TABLE codenote_ledger IN SHARE MODE")
+        row = db.execute("""
+            SELECT COALESCE(SUM(amounts[3]), 0) - COALESCE(SUM(amounts[6]), 0) AS cash,
+                   COALESCE((SELECT SUM(net_deposit) FROM codenote_ledger_safebox
+                             WHERE month_start < %s), 0) AS opening,
+                   COALESCE((SELECT SUM(net_deposit) FROM codenote_ledger_safebox
+                             WHERE month_start <= %s), 0) AS balance
+            FROM codenote_ledger
+            WHERE NOT deleted AND approval_status = 'approved' AND entry_date < %s
+        """, (start, start, date(year + month // 12, month % 12 + 1, 1))).fetchone()
+        cash, balance = int(row["cash"]), int(row["balance"])
+        if cash != transfer.expected_cash or balance != transfer.expected_balance:
+            raise HTTPException(409, "현금 잔액이 변경됐습니다. 다시 불러온 뒤 확인해 주세요.")
+        updated = balance + transfer.change
+        if updated < 0:
+            raise HTTPException(422, "세이프박스 잔액보다 많이 꺼낼 수 없습니다.")
+        if transfer.change > 0 and updated > cash:
+            raise HTTPException(422, "시재보다 많이 넣을 수 없습니다.")
+        if transfer.change < 0:
+            # A backdated withdrawal must leave enough for all later withdrawals.
+            future = db.execute("""
+                SELECT MIN(running) AS lowest FROM (
+                    SELECT SUM(net_deposit) OVER (ORDER BY month_start) AS running
+                    FROM codenote_ledger_safebox WHERE month_start > %s
+                ) AS later
+            """, (start,)).fetchone()
+            if updated + int(future["lowest"] or 0) < 0:
+                raise HTTPException(422, "이후 월에 이미 꺼낸 금액을 확인해 주세요.")
+        db.execute("""
+            INSERT INTO codenote_ledger_safebox (month_start, net_deposit) VALUES (%s, %s)
+            ON CONFLICT (month_start) DO UPDATE
+            SET net_deposit = codenote_ledger_safebox.net_deposit + EXCLUDED.net_deposit
+        """, (start, transfer.change))
+    return {"opening": int(row["opening"]), "balance": updated, "cash": cash}
 
 
 @router.post("/api/staff/ledger")
@@ -234,7 +295,7 @@ def delete_entry(entry_id: UUID, revision: Annotated[int, Query(ge=1)], tasks: B
 @router.get("/staff/ledger/export/{year}", dependencies=[Depends(require_ledger_manager)])
 @router.get("/api/mobile/ledger/export/{year}", dependencies=[Depends(full_admin)])
 def download_ledger(year: Year):
-    opening, rows = entries_between(date(year, 1, 1), date(year + 1, 1, 1))
+    opening, rows, _ = entries_between(date(year, 1, 1), date(year + 1, 1, 1))
     name = quote(f"CodeNote 가계부 {year}년.xlsx")
     return Response(export_year(year, rows, opening),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

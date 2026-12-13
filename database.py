@@ -50,6 +50,10 @@ def initialize():
             CREATE INDEX IF NOT EXISTS codenote_ledger_date_idx
             ON codenote_ledger (entry_date, created_at, id) WHERE NOT deleted
         """)
+        # Internal cash transfers never appear as ledger income or expenses.
+        db.execute("""CREATE TABLE IF NOT EXISTS codenote_ledger_safebox (
+            month_start DATE PRIMARY KEY CHECK (EXTRACT(DAY FROM month_start) = 1),
+            net_deposit BIGINT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS codenote_ledger_devices (
             id UUID PRIMARY KEY, platform TEXT NOT NULL, token TEXT NOT NULL, environment TEXT NOT NULL,
             proof TEXT NOT NULL, session_id TEXT NOT NULL, UNIQUE(platform,token))""")

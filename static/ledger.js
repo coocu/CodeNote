@@ -9,6 +9,7 @@ let displayedMonth = today.slice(0, 7);
 let calendarMonth = null;
 let saved = [];
 let opening = [0, 0, 0];
+let safebox = null;
 const labels = ['항목', '수입 계좌이체', '수입 카드', '수입 현금', '지출 계좌이체', '지출 카드', '지출 현금'];
 const format = new Intl.NumberFormat('ko-KR');
 const dayLabel = iso => Number(iso.slice(5, 7)) + '월 ' + Number(iso.slice(8)) + '일';
@@ -159,14 +160,81 @@ function showTotals() {
   const income = sum(totals.slice(0, 3));
   const expense = sum(totals.slice(3));
   const current = addNet(opening, totals);
+  const carried = [...opening];
+  if (safebox) {
+    // Recalculate from approved rows after edits. Never mutate the source amounts.
+    safebox.cash = current[2];
+    carried[2] -= safebox.opening;
+    current[2] -= safebox.balance;
+    showAmount(get('box-drawer'), current[2], '원');
+    showAmount(get('box-balance'), safebox.balance, '원');
+    showAmount(get('box-cash'), safebox.cash, '원');
+  }
+  get('cash-button').disabled = !safebox;
   showAmount(get('income'), income, '원');
   showAmount(get('expense'), expense, '원');
   showAmount(get('balance'), income - expense, '원');
+  get('closing-label').textContent = safebox?.balance ? '총 잔액 (세이프박스 제외)' : '총 잔액 (이월 포함)';
   showAmount(get('closing'), sum(current), '원');
   get('opening-date').textContent = dayLabel(displayedMonth + '-01');
   showSummaryRow('monthly', [...totals, income - expense]);
-  showSummaryRow('opening', [...opening, sum(opening)]);
+  const cashCell = get('monthly-cash');
+  const showDrawer = Boolean(safebox?.balance || safebox?.opening);
+  cashCell.classList.toggle('drawer-value', showDrawer);
+  cashCell.title = '당월 현금 수입 ' + format.format(totals[2]) + '원';
+  if (showDrawer) showAmount(cashCell, current[2]);
+  showSummaryRow('opening', [...carried, sum(carried)]);
   showSummaryRow('current', [...current, sum(current)]);
+}
+
+const boxDialog = get('safebox');
+get('cash-button').addEventListener('click', () => {
+  if (!safebox || get('sheet').disabled) return;
+  const [year, month] = displayedMonth.split('-');
+  get('box-month').textContent = year + '년 ' + Number(month) + '월';
+  if (manager) {
+    get('box-amount').value = '';
+    get('box-status').textContent = '';
+  }
+  boxDialog.showModal();
+});
+get('box-close').addEventListener('click', () => boxDialog.close());
+boxDialog.addEventListener('cancel', event => {
+  if (get('box-close').disabled) event.preventDefault();
+});
+
+if (manager) {
+  const input = get('box-amount');
+  const status = get('box-status');
+  const deposit = get('box-deposit');
+  const withdraw = get('box-withdraw');
+  input.addEventListener('input', () => { status.textContent = ''; });
+  deposit.addEventListener('click', () => transfer(1));
+  withdraw.addEventListener('click', () => transfer(-1));
+
+  async function transfer(direction) {
+    if (!safebox || deposit.disabled) return;
+    try {
+      const amount = parseAmount(input.value);
+      if (!amount) throw Error('1원 이상 입력해 주세요.');
+      if (direction > 0 && amount > safebox.cash - safebox.balance) throw Error('시재보다 많이 넣을 수 없습니다.');
+      if (direction < 0 && amount > safebox.balance) throw Error('세이프박스 잔액보다 많이 꺼낼 수 없습니다.');
+      deposit.disabled = withdraw.disabled = input.disabled = get('box-close').disabled = true;
+      status.dataset.error = 'false';
+      status.textContent = '저장 중…';
+      safebox = await api('/api/staff/ledger/safebox/' + displayedMonth.replace('-', '/'), 'POST', {
+        change: direction * amount, expected_balance: safebox.balance, expected_cash: safebox.cash
+      });
+      input.value = '';
+      showTotals();
+      status.textContent = format.format(amount) + (direction > 0 ? '원을 넣었습니다.' : '원을 꺼냈습니다.');
+    } catch (error) {
+      status.dataset.error = 'true';
+      status.textContent = error.message;
+    } finally {
+      deposit.disabled = withdraw.disabled = input.disabled = get('box-close').disabled = false;
+    }
+  }
 }
 
 function insertSaved(record) {
@@ -312,6 +380,7 @@ async function loadMonth(month = displayedMonth) {
       throw Error('전월 이월금을 불러오지 못했습니다. 다시 불러오기를 눌러 주세요.');
     }
     opening = result.opening;
+    safebox = result.safebox ?? null;
     today = result.today;
     saved = result.entries;
     if (manager) showApprovals(result.pending || []);

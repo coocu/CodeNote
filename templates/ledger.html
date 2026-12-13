@@ -4,8 +4,8 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>직원 가계부 | CodeNote</title>
-  <link rel="stylesheet" href="/static/ledger.css?v=calendar2">
-  <script src="/static/ledger.js?v=calendar2" defer></script>
+  <link rel="stylesheet" href="/static/ledger.css?v=safebox1">
+  <script src="/static/ledger.js?v=safebox1" defer></script>
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
@@ -41,7 +41,7 @@
           <div>당월 수입<strong id="income">—</strong></div>
           <div>당월 지출<strong id="expense">—</strong></div>
           <div>당월 수지<strong id="balance">—</strong></div>
-          <div>총 잔액 (이월 포함)<strong id="closing">—</strong></div>
+          <div><span id="closing-label">총 잔액 (이월 포함)</span><strong id="closing">—</strong></div>
         </section>
         {% if manager %}
         <section id="approvals" aria-labelledby="approval-title" hidden>
@@ -70,7 +70,11 @@
               <th rowspan="2" scope="col">계</th><th rowspan="2" scope="col">작업</th>
             </tr><tr>
               {% for direction in ['수입','지출'] %}{% for method in methods %}
-                <th scope="col" class="{{ 'in' if direction == '수입' else 'out' }}">{{ method }}</th>
+                <th scope="col" class="{{ 'in' if direction == '수입' else 'out' }}">
+                  {% if direction == '수입' and method == '현금' %}
+                  <button type="button" id="cash-button" class="cash-button" aria-haspopup="dialog" aria-controls="safebox" aria-label="현금 세이프박스" disabled>현금</button>
+                  {% else %}{{ method }}{% endif %}
+                </th>
               {% endfor %}{% endfor %}
             </tr>
           </thead>
@@ -78,7 +82,7 @@
             <tr id="monthly">
               <th colspan="2" scope="row">당월 계</th>
               {% for direction in ['in','out'] %}{% for method in methods %}
-                <td class="{{ direction }}" data-value>—</td>
+                <td class="{{ direction }}" {% if direction == 'in' and method == '현금' %}id="monthly-cash" {% endif %}data-value>—</td>
               {% endfor %}{% endfor %}
               <td data-value>—</td><td></td>
             </tr>
@@ -90,5 +94,26 @@
     <p id="message" role="status" aria-live="polite"></p>
     <a id="login" href="/?contact=ledger" target="_blank" rel="noopener" hidden>새 창에서 다시 인증</a>
   </main>
+  <dialog id="safebox" aria-labelledby="box-title">
+    <div class="box-heading">
+      <div><small id="box-month"></small><h2 id="box-title">세이프박스</h2></div>
+      <button type="button" id="box-close" aria-label="닫기">×</button>
+    </div>
+    <dl class="box-amounts">
+      <div><dt>시재</dt><dd id="box-drawer"></dd></div>
+      <div><dt>세이프박스</dt><dd id="box-balance"></dd></div>
+      <div><dt>총 현금</dt><dd id="box-cash"></dd></div>
+    </dl>
+    {% if manager %}
+    <label for="box-amount">이동할 금액</label>
+    <div class="box-input"><input id="box-amount" inputmode="numeric" autocomplete="off" maxlength="15" placeholder="0"><span>원</span></div>
+    <p class="box-hint">세이프박스에 넣거나 꺼내도 수입과 지출은 바뀌지 않습니다.</p>
+    <div class="box-actions">
+      <button type="button" id="box-withdraw">꺼내기</button>
+      <button type="button" id="box-deposit">넣기</button>
+    </div>
+    <p role="status" id="box-status"></p>
+    {% endif %}
+  </dialog>
 </body>
 </html>

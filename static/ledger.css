@@ -24,6 +24,28 @@ td input:focus{outline:2px solid #257b78;outline-offset:-2px}td button{font-size
 #opening>*{background:#f6f8fa;color:#435d6c}
 #current>*{background:#e9f3f5;border-bottom:2px solid #abc6ce;color:#163e50}
 #current .negative,#opening .negative,.totals .negative,.negative{color:#b12637}
+.cash-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #68a79c;border-radius:7px;padding:5px 12px;background:#fff;color:#125c54;font:inherit;font-weight:700;cursor:pointer;min-height:34px}
+.cash-button::after{content:"";width:6px;height:6px;transform:rotate(45deg);border-top:1.5px solid;border-right:1.5px solid}
+.drawer-value::before{content:"시재 ";font-size:12px;font-weight:500;color:#39736b}
+#safebox{width:min(370px,calc(100% - 28px));padding:22px;border:none;border-radius:18px;background:#fff;color:#1c3544;box-shadow:0 16px 60px #0c293633;font-variant-numeric:tabular-nums}
+#safebox::backdrop{background:rgba(15,37,45,.46)}
+.box-heading,.box-amounts div,.box-input{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.box-heading small,.box-hint{color:#516b78;font-size:13px}
+#box-title{margin:2px 0 0;font-size:21px}
+#box-close{border:0;border-radius:50%;width:38px;height:38px;padding:0;background:#eef3f4;color:#294859;font:24px/1 sans-serif;cursor:pointer}
+.box-amounts{margin:18px 0 0;padding:6px 14px;background:#edf7f4;border-radius:12px}
+.box-amounts div{padding:9px 0}.box-amounts dt{white-space:nowrap;font-size:14px}
+.box-amounts dd{margin:0;font-size:17px;font-weight:700;overflow-wrap:anywhere;text-align:right}
+.box-amounts div:first-child{color:#126157}.box-amounts div:last-child{border-top:1px solid #c9e1db}
+#safebox label{display:block;margin:18px 0 6px;font-size:14px;font-weight:600}
+.box-input{border:1px solid #afc4c9;border-radius:9px;padding:0 12px}.box-input:focus-within{outline:2px solid #18756c}
+#box-amount{font-family:inherit;font-size:18px;font-weight:600;color:inherit;min-width:0;width:100%;border:0;outline:0;padding:10px 0;text-align:right;background:transparent}
+.box-hint{margin:8px 0 16px;word-break:keep-all}
+.box-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.box-actions>*{display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #89aea9;border-radius:9px;background:#fff;color:#185e58;font:inherit;font-weight:700}
+#box-deposit{background:#185e58;color:white;border-color:#185e58}
+#box-status{margin:12px 0 0;font-size:14px;color:#14655c}
+#box-status:empty{display:none}#box-status[data-error=true]{color:#a32c39}
 @media(max-width:900px){.totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #message[data-error=true]{color:#a32c39}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:620px){main{padding-top:20px}.outline{margin-left:0}.totals{gap:8px}.toolbar{gap:6px}}
