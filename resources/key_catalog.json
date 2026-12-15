@@ -419,12 +419,12 @@
       },
       {
         "feature": "직원 포렌식 자료 인증",
-        "key": "code 포함",
+        "key": "code 포함 + kyh 포함",
         "platform": "웹"
       },
       {
         "feature": "직원용 포렌식 프로그램 다운로드",
-        "key": "사업자키 + 이니셜키",
+        "key": "code 포함 + kyh 포함",
         "platform": "웹"
       },
       {

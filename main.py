@@ -24,6 +24,7 @@ import key_catalog
 import ledger_mobile
 import ledger_push
 import partner_files
+import site_backup
 import store_materials
 from ledger import router as ledger_router
 from staff_sessions import (CATALOG_SESSION_COOKIE, PARTNER_SESSION_COOKIE, STAFF_SESSION_COOKIE,
@@ -50,6 +51,7 @@ app.include_router(ledger_router)
 app.include_router(ledger_mobile.router)
 app.include_router(partner_files.router)
 app.include_router(key_catalog.router)
+app.include_router(site_backup.router)
 
 
 @app.exception_handler(OperationalError)
@@ -441,41 +443,32 @@ def _staff_login(code, ledger_key_id=None, *, area="staff"):
     return response
 
 
-# 직원 포렌식 자료 인증 - 직원 세션 + code 포함 정상 인증키 검증
+def _require_forensics_key(req: RecruitAdminAuthRequest, request: Request):
+    if not staff_session(request):
+        raise HTTPException(401, "인증불가")
+
+    code = req.code.strip()
+    normalized = code.lower()
+    if "code" not in normalized or "kyh" not in normalized:
+        raise HTTPException(401, "인증불가")
+
+    result = _check_poket_auth(code)
+    if result.get("status") != "approved" or not result.get("token"):
+        raise HTTPException(401, "인증불가")
+
+
 @app.post("/api/staff/forensics-auth")
-def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request):
-    if not staff_session(request):
-        raise HTTPException(status_code=401, detail="staff_auth_required")
-
-    code = (req.code or "").strip()
-    if not code or "code" not in code.lower():
-        raise HTTPException(status_code=401, detail="invalid_auth_key")
-
-    result = _check_poket_auth(code)
-    if result.get("status") != "approved" or not result.get("token"):
-        raise HTTPException(status_code=401, detail="invalid_auth_key")
-
-    return {"status": "ok"}
+def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request, response: Response):
+    _require_forensics_key(req, request)
+    response.headers["Cache-Control"] = "private, no-store"
+    # Keep the download links out of the public home page.
+    return {"status": "ok", "links": templates.get_template("staff_forensics_links.html").render()}
 
 
-# 코드노트 포렌식 프로그램 다운로드 인증 - codenote와 kyh가 모두 포함된 정상 인증키만 허용
 @app.post("/api/staff/codenote-download-auth")
-def staff_codenote_download_auth(req: RecruitAdminAuthRequest, request: Request):
-    if not staff_session(request):
-        raise HTTPException(status_code=401, detail="staff_auth_required")
-
-    code = (req.code or "").strip()
-    if (
-        not code
-        or "codenote" not in code.lower()
-        or "kyh" not in code.lower()
-    ):
-        raise HTTPException(status_code=401, detail="access_denied")
-
-    result = _check_poket_auth(code)
-    if result.get("status") != "approved" or not result.get("token"):
-        raise HTTPException(status_code=401, detail="access_denied")
-
+def staff_codenote_download_auth(req: RecruitAdminAuthRequest, request: Request, response: Response):
+    _require_forensics_key(req, request)
+    response.headers["Cache-Control"] = "private, no-store"
     return {"status": "ok", "downloadUrl": CODENOTE_FORENSICS_DOWNLOAD_URL}
 
 

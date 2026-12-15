@@ -25,14 +25,22 @@ def initialize():
                 revision INTEGER NOT NULL DEFAULT 1
             )
         """)
-        # The attachment is only an initial import. Never merge over user edits on restart.
-        if not db.execute("SELECT 1 FROM codenote_key_catalog LIMIT 1").fetchone():
-            source = Path(__file__).parent / "resources" / "key_catalog.json"
+        # The original table used explicit IDs. Install the identity once, preserving
+        # existing IDs and never importing the seed again after the last deletion.
+        if not db.execute("""
+            SELECT pg_get_serial_sequence('codenote_key_catalog', 'id') AS seq
+        """).fetchone()["seq"]:
+            if not db.execute("SELECT 1 FROM codenote_key_catalog LIMIT 1").fetchone():
+                source = Path(__file__).parent / "resources" / "key_catalog.json"
+                db.execute("""
+                    INSERT INTO codenote_key_catalog (id, product)
+                    SELECT n, item FROM jsonb_array_elements(%s::jsonb) WITH ORDINALITY AS seed(item, n)
+                """, (source.read_text(encoding="utf-8"),))
+            db.execute("ALTER TABLE codenote_key_catalog ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY")
             db.execute("""
-                INSERT INTO codenote_key_catalog (id, product)
-                SELECT n, item FROM jsonb_array_elements(%s::jsonb) WITH ORDINALITY AS seed(item, n)
-                ON CONFLICT (id) DO NOTHING
-            """, (source.read_text(encoding="utf-8"),))
+                SELECT setval(pg_get_serial_sequence('codenote_key_catalog', 'id'),
+                              COALESCE(MAX(id), 0) + 1, false) FROM codenote_key_catalog
+            """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS codenote_partner_files (
                 id UUID PRIMARY KEY, filename TEXT NOT NULL,
