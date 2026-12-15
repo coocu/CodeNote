@@ -139,6 +139,12 @@
     const input = node(label, key === 'key' ? 'textarea' : 'input');
     input.name = key;
     input.value = value;
+    if (key === 'key') {
+      input.rows = 1;
+      label.className = 'catalog-format';
+      label.dataset.value = value;
+      input.addEventListener('input', () => { label.dataset.value = input.value; });
+    }
     input.required = key !== 'feature';
     input.maxLength = max;
     input.autocomplete = 'off';

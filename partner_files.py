@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 import database
-from staff_sessions import require_partner, require_partner_upload
+from staff_sessions import StaffSession, require_partner, require_partner_manager
 
 router = APIRouter(prefix="/api/partner")
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
@@ -48,7 +48,7 @@ def save_file(upload):
     return saved
 
 
-@router.post("/files", dependencies=[Depends(require_partner_upload)], status_code=201)
+@router.post("/files", dependencies=[Depends(require_partner_manager)], status_code=201)
 async def upload_file(request: Request, response: Response):
     # Authorize before parsing or spooling the multipart body.
     response.headers.update(PRIVATE)
@@ -59,19 +59,34 @@ async def upload_file(request: Request, response: Response):
         return await run_in_threadpool(save_file, upload)
 
 
-@router.get("/files", dependencies=[Depends(require_partner)])
-def list_files(response: Response):
+@router.get("/files")
+def list_files(response: Response, session: StaffSession = Depends(require_partner)):
     response.headers.update(PRIVATE)
     with database.connect() as db:
         rows = db.execute("""
             SELECT id, filename, size_bytes, uploaded_at FROM codenote_partner_files
             ORDER BY uploaded_at DESC, id
         """).fetchall()
-    return {"files": rows}
+    return {"files": rows, "canDelete": session.manager}
 
 
 class Selection(BaseModel):
     ids: list[UUID] = Field(min_length=1)
+
+
+@router.post("/delete", dependencies=[Depends(require_partner_manager)])
+def delete_files(selection: Selection, response: Response):
+    response.headers.update(PRIVATE)
+    ids = list(dict.fromkeys(selection.ids))
+    with database.connect() as db:
+        # The foreign key removes the corresponding chunks in the same transaction.
+        deleted = db.execute("""
+            DELETE FROM codenote_partner_files WHERE id = ANY(%s::uuid[])
+        """, (ids,)).rowcount
+        if deleted != len(ids):
+            # Roll back the whole selection if another session already removed a file.
+            raise HTTPException(409, "파일 목록이 변경되었습니다. 다시 선택해 주세요.")
+    return {"deleted": deleted}
 
 
 def copy_content(db, row, output):
@@ -105,7 +120,8 @@ def download_files(selection: Selection):
     try:
         with database.connect() as db:
             rows = db.execute("""
-                SELECT id, filename, size_bytes FROM codenote_partner_files WHERE id = ANY(%s::uuid[])
+                SELECT id, filename, size_bytes FROM codenote_partner_files
+                WHERE id = ANY(%s::uuid[]) FOR KEY SHARE
             """, (ids,)).fetchall()
             files = {row["id"]: row for row in rows}
             if len(files) != len(ids):

@@ -64,7 +64,7 @@
   <meta property="og:url" content="https://codenote-5gc4.onrender.com/">
   <meta property="og:site_name" content="코드노트">
   <link rel="stylesheet" href="/static/style.css?v=9">
-  <link rel="stylesheet" href="/static/key-catalog.css?v=1">
+  <link rel="stylesheet" href="/static/key-catalog.css?v=2">
   <link rel="stylesheet" href="/static/css/local-kiosk.css?v=20261113">
   <link rel="stylesheet" href="/static/css/biketaja.css?v=20261114">
   <style>
@@ -203,12 +203,20 @@
     .staff-menu-button{min-height:88px;display:flex;align-items:center;justify-content:center;padding:16px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;text-decoration:none;text-align:center;font:inherit;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05);transition:.18s ease}
     .staff-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
     .partner-tools{max-width:680px;margin:auto}
-    .partner-tools [hidden]{display:none!important}
     .partner-tools button:disabled{opacity:.55;cursor:default;transform:none}
-    .partner-tools .admin-menu-button{display:flex;align-items:center;justify-content:center;gap:8px;font-size:clamp(14px,3.8vw,17px)}
+    .partner-actions{display:flex;gap:10px}
+    .partner-actions .admin-menu-button{flex:1;min-width:0;min-height:56px;display:flex;align-items:center;justify-content:center;gap:7px;padding:8px 4px;border-radius:14px;font-size:clamp(14px,3.8vw,17px);white-space:nowrap}
     .partner-tools svg{width:21px;height:21px;stroke:#2563eb;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .partner-drop{margin-top:16px;padding:24px 12px;border:2px dashed #b6c9e6;border-radius:16px;background:#f8faff;text-align:center;color:#475b7e;font-size:14px;word-break:keep-all}
+    #partner-delete{color:#b91c1c;border-color:#f1b9b9;background:#fff7f7}
+    #partner-delete svg{stroke:currentColor}
+    #partner-delete:hover:not(:disabled){background:#fee2e2}
+    @media(max-width:480px){.partner-actions{gap:6px}.partner-actions .admin-menu-button{flex-direction:column;gap:4px}}
+    .partner-drop{margin-top:12px;padding:14px 10px;border:2px dashed #b6c9e6;border-radius:14px;background:#f8faff;text-align:center;color:#475b7e;font-size:14px;word-break:keep-all}
     .partner-tools.dragging .partner-drop{background:#e8f1ff;border-color:#2563eb;color:#1d4ed8}
+    #partner-progress{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;margin-top:14px;font-size:14px;font-weight:700;color:#334155}
+    #partner-transfer{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    #partner-percent{font-variant-numeric:tabular-nums;color:#1d4ed8}
+    #partner-meter{grid-column:1/-1;display:block;width:100%;height:10px;accent-color:#2563eb}
     .partner-feedback{margin:14px 0 0;text-align:center;color:#047857;font-weight:750;font-size:14px;overflow-wrap:anywhere}
     .partner-feedback:empty{display:none}
     .partner-feedback[data-error=true]{color:#b91c1c}
@@ -217,9 +225,11 @@
     #partner-files label:hover,#partner-files>label{background:#f4f7fd}
     #partner-files input{flex:none;width:18px;height:18px;margin:0;accent-color:#2563eb}
     #partner-files small{display:block;margin-top:4px;color:#64748b;font-weight:500}
-    #partner-list{max-height:34vh;overflow:auto}
+    #partner-files #partner-count{margin:0 0 0 auto;font-variant-numeric:tabular-nums}
+    #partner-list{max-height:42vh;overflow:auto}
     #partner-list label{border-top:1px solid #e2e8f0}
-    #partner-download{width:calc(100% - 32px);margin:12px 16px 16px}
+    #partner-retry{display:block;margin:10px auto 0}
+    .partner-tools [hidden]{display:none!important}
     .staff-resource-grid{display:grid;grid-template-columns:1fr;gap:10px;max-width:720px;margin:0 auto}
     .staff-resource-card{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 18px;border:1px solid #dfe5ef;border-radius:17px;background:#fff;text-decoration:none;color:#26344f;box-shadow:0 8px 20px rgba(24,35,60,.04)}
     .staff-resource-card strong{font-size:15px;line-height:1.45}
@@ -1010,21 +1020,28 @@
         <div><h2>협력사</h2><p>인증확인</p></div>
       </div>
       <div class="partner-tools" id="partner-tools">
-        <div class="admin-menu-grid">
+        <div class="partner-actions">
           <button type="button" class="admin-menu-button" id="partner-upload">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>파일 업로드
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>업로드
           </button>
-          <button type="button" class="admin-menu-button" id="partner-browse" aria-controls="partner-files" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>파일 다운로드
+          <button type="button" class="admin-menu-button" id="partner-download" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>다운로드
+          </button>
+          <button type="button" class="admin-menu-button" id="partner-delete" hidden disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>삭제
           </button>
         </div>
         <input type="file" id="partner-picker" multiple hidden>
         <div class="partner-drop" id="partner-drop" hidden>업로드할 파일을 여기에 끌어다 놓으세요.</div>
+        <div id="partner-progress" hidden>
+          <span id="partner-transfer"></span><strong id="partner-percent"></strong>
+          <progress id="partner-meter" max="100" value="0" aria-labelledby="partner-transfer"></progress>
+        </div>
         <p class="partner-feedback" id="partner-feedback" role="status" aria-live="polite"></p>
+        <button type="button" class="admin-popup-button" id="partner-retry" hidden>목록 다시 불러오기</button>
         <div id="partner-files" hidden>
-          <label><input type="checkbox" id="partner-all">전체 선택</label>
+          <label><input type="checkbox" id="partner-all">전체 선택<small id="partner-count"></small></label>
           <div id="partner-list"></div>
-          <button type="button" class="admin-popup-button primary" id="partner-download" disabled>선택 다운로드</button>
         </div>
       </div>
     </section>
@@ -1168,8 +1185,8 @@
   </div>
 </div>
 
-<script src="/static/partner-files.js?v=1" defer></script>
-<script src="/static/key-catalog.js?v=1" defer></script>
+<script src="/static/partner-files.js?v=3" defer></script>
+<script src="/static/key-catalog.js?v=2" defer></script>
 <script>
 (function () {
   const modal = document.getElementById('home-modal');

@@ -75,7 +75,7 @@ def require_partner(request: Request):
     return session
 
 
-def require_partner_upload(request: Request):
+def require_partner_manager(request: Request):
     if not require_partner(request).manager:
         raise HTTPException(403, "권한이 없습니다")
 
