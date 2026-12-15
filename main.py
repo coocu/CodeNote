@@ -20,11 +20,14 @@ from psycopg import OperationalError
 from starlette.concurrency import run_in_threadpool
 
 import database
+import key_catalog
 import ledger_mobile
 import ledger_push
+import partner_files
 import store_materials
 from ledger import router as ledger_router
-from staff_sessions import (STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, is_ledger_security_key,
+from staff_sessions import (CATALOG_SESSION_COOKIE, PARTNER_SESSION_COOKIE, STAFF_SESSION_COOKIE,
+                            STAFF_SESSION_SECONDS, clear_session, is_ledger_security_key,
                             issue_staff_session, staff_session)
 
 
@@ -45,6 +48,8 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 app.include_router(ledger_router)
 app.include_router(ledger_mobile.router)
+app.include_router(partner_files.router)
+app.include_router(key_catalog.router)
 
 
 @app.exception_handler(OperationalError)
@@ -363,11 +368,30 @@ def staff_status(request: Request):
     return {"authenticated": bool(staff_session(request))}
 
 
-# 직원전용 인증 - kyh 조건 없이 PoketServer /app/check 정상 인증키 검증
 @app.post("/api/staff/auth")
 def staff_auth(req: RecruitAdminAuthRequest):
-    code = (req.code or "").strip()
+    code = req.code.strip()
+    if "note" not in code.lower():
+        raise HTTPException(401, "인증불가")
     return _staff_login(code)
+
+
+@app.post("/api/partner/auth")
+def partner_auth(req: RecruitAdminAuthRequest, request: Request):
+    clear_session(request, PARTNER_SESSION_COOKIE, "partner")
+    code = req.code.strip()
+    if "forensics" not in code.lower() and not is_ledger_security_key(code):
+        raise HTTPException(401, "인증불가")
+    return _staff_login(code, area="partner")
+
+
+@app.post("/api/key-catalog/auth")
+def catalog_auth(req: RecruitAdminAuthRequest, request: Request):
+    clear_session(request, CATALOG_SESSION_COOKIE, "catalog")
+    code = req.code.strip()
+    if not is_ledger_security_key(code):
+        raise HTTPException(401, "인증불가")
+    return _staff_login(code, area="catalog")
 
 
 @app.post("/api/staff/ledger-auth")
@@ -380,27 +404,39 @@ def ledger_auth(req: RecruitAdminAuthRequest):
         key_id = database.lookup_ledger_key(code)
         if key_id is None:
             raise HTTPException(401, "등록된 활성 가계부 인증키를 확인해 주세요.")
-    return _staff_login(code, key_id)
+    return _staff_login(code, key_id, area="ledger")
 
 
-def _staff_login(code, ledger_key_id=None):
+def _staff_login(code, ledger_key_id=None, *, area="staff"):
     if not code:
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
-    result = _check_poket_auth(code)
+    try:
+        result = _check_poket_auth(code)
+    except HTTPException as exc:
+        if area == "ledger":
+            raise
+        raise HTTPException(exc.status_code, "인증불가") from exc
     if result.get("status") != "approved" or not result.get("token"):
-        raise HTTPException(status_code=401, detail="invalid_auth_key")
+        raise HTTPException(401, "invalid_auth_key" if area == "ledger" else "인증불가")
 
-    staff_token = issue_staff_session(code, ledger_key_id)
-    response = JSONResponse({"status": "ok"})
+    staff_token = issue_staff_session(code, ledger_key_id, area=area)
+    body = {"status": "ok"}
+    cookie, path = STAFF_SESSION_COOKIE, "/"
+    if area == "partner":
+        body["canUpload"] = is_ledger_security_key(code)
+        cookie, path = PARTNER_SESSION_COOKIE, "/api/partner"
+    elif area == "catalog":
+        cookie, path = CATALOG_SESSION_COOKIE, "/api/key-catalog"
+    response = JSONResponse(body, headers={"Cache-Control": "private, no-store"})
     response.set_cookie(
-        STAFF_SESSION_COOKIE,
+        cookie,
         staff_token,
         max_age=STAFF_SESSION_SECONDS,
         httponly=True,
         secure=True,
-        samesite="lax",
-        path="/",
+        samesite="lax" if path == "/" else "strict",
+        path=path,
     )
     return response
 

@@ -64,6 +64,7 @@
   <meta property="og:url" content="https://codenote-5gc4.onrender.com/">
   <meta property="og:site_name" content="코드노트">
   <link rel="stylesheet" href="/static/style.css?v=9">
+  <link rel="stylesheet" href="/static/key-catalog.css?v=1">
   <link rel="stylesheet" href="/static/css/local-kiosk.css?v=20261113">
   <link rel="stylesheet" href="/static/css/biketaja.css?v=20261114">
   <style>
@@ -201,6 +202,24 @@
     .staff-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;max-width:760px;margin:0 auto}
     .staff-menu-button{min-height:88px;display:flex;align-items:center;justify-content:center;padding:16px;border:1px solid #dce3ee;border-radius:18px;background:linear-gradient(135deg,#f8faff,#fff);color:#26344f;text-decoration:none;text-align:center;font:inherit;font-size:16px;font-weight:900;cursor:pointer;box-shadow:0 10px 24px rgba(24,35,60,.05);transition:.18s ease}
     .staff-menu-button:hover{transform:translateY(-1px);box-shadow:0 12px 28px rgba(24,35,60,.09)}
+    .partner-tools{max-width:680px;margin:auto}
+    .partner-tools [hidden]{display:none!important}
+    .partner-tools button:disabled{opacity:.55;cursor:default;transform:none}
+    .partner-tools .admin-menu-button{display:flex;align-items:center;justify-content:center;gap:8px;font-size:clamp(14px,3.8vw,17px)}
+    .partner-tools svg{width:21px;height:21px;stroke:#2563eb;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .partner-drop{margin-top:16px;padding:24px 12px;border:2px dashed #b6c9e6;border-radius:16px;background:#f8faff;text-align:center;color:#475b7e;font-size:14px;word-break:keep-all}
+    .partner-tools.dragging .partner-drop{background:#e8f1ff;border-color:#2563eb;color:#1d4ed8}
+    .partner-feedback{margin:14px 0 0;text-align:center;color:#047857;font-weight:750;font-size:14px;overflow-wrap:anywhere}
+    .partner-feedback:empty{display:none}
+    .partner-feedback[data-error=true]{color:#b91c1c}
+    #partner-files{margin-top:16px;border:1px solid #dce3ee;border-radius:16px;overflow:hidden}
+    #partner-files label{display:flex;align-items:center;gap:12px;padding:14px 16px;cursor:pointer;font-weight:700;overflow-wrap:anywhere}
+    #partner-files label:hover,#partner-files>label{background:#f4f7fd}
+    #partner-files input{flex:none;width:18px;height:18px;margin:0;accent-color:#2563eb}
+    #partner-files small{display:block;margin-top:4px;color:#64748b;font-weight:500}
+    #partner-list{max-height:34vh;overflow:auto}
+    #partner-list label{border-top:1px solid #e2e8f0}
+    #partner-download{width:calc(100% - 32px);margin:12px 16px 16px}
     .staff-resource-grid{display:grid;grid-template-columns:1fr;gap:10px;max-width:720px;margin:0 auto}
     .staff-resource-card{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:16px 18px;border:1px solid #dfe5ef;border-radius:17px;background:#fff;text-decoration:none;color:#26344f;box-shadow:0 8px 20px rgba(24,35,60,.04)}
     .staff-resource-card strong{font-size:15px;line-height:1.45}
@@ -270,7 +289,7 @@
       <p>개발 및 제작 문의는 아래 메일로 연락해 주세요.</p>
       <div class="email">code_note95@naver.com</div>
       <div class="staff-entry-wrap">
-        <button class="staff-entry-button" id="staff-entry-button" type="button">직원전용</button>
+        <button class="staff-entry-button" id="staff-entry-button" type="button" data-modal-target="staff-select">직원전용</button>
       </div>
     </section>
   </main>
@@ -781,10 +800,65 @@
 
     <section class="home-modal-panel" data-modal-panel="contact-menu" hidden>
       <div class="section-heading modal-heading"><h2>Contact</h2></div>
-      <div class="admin-menu-grid">
+      <div class="admin-menu-grid contact-choices">
         <a class="staff-menu-button" href="/staff/ledger">가계부</a>
         <button class="staff-menu-button" type="button" data-modal-target="contact-admin-auth">공지 및 채용공고</button>
+        <button class="staff-menu-button" type="button" data-modal-target="catalog-auth">인증키 관리</button>
       </div>
+    </section>
+
+    <section class="home-modal-panel" data-modal-panel="catalog-auth" hidden>
+      <div class="section-heading modal-heading"><h2>인증키 관리</h2></div>
+      <div class="admin-auth-box">
+        <form id="catalog-auth-form">
+          <input class="admin-auth-input" type="password" autocomplete="off" placeholder="인증키" aria-label="인증키">
+          <p class="admin-popup-error" role="alert" hidden></p>
+          <div class="admin-popup-actions">
+            <button class="admin-popup-button" type="button" data-modal-target="contact-menu">뒤로</button>
+            <button class="admin-popup-button primary" type="submit">인증확인</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="home-modal-panel" data-modal-panel="catalog-home" id="key-catalog" hidden>
+      <div id="catalog-view">
+        <div class="catalog-heading">
+          <h2>인증키 관리</h2>
+          <button type="button" data-modal-target="contact-menu">← Contact</button>
+        </div>
+        <nav aria-label="인증키 분류" id="catalog-tabs">
+          {% for category in ['전체', '어플', '프로그램', '서버'] %}
+          <button type="button" data-category="{{ category }}" aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ category }}<small></small></button>
+          {% endfor %}
+        </nav>
+        <input type="search" id="catalog-search" autocomplete="off" placeholder="이름 · 기능 · 버전 · 인증키 · 플랫폼 검색" aria-label="인증키 목록 검색">
+        <div class="catalog-info">
+          <span id="catalog-count" aria-live="polite"></span>
+          <span><b>|</b> 하나 이상 허용　 <b>+</b> 모두 필요</span>
+        </div>
+        <div id="catalog-scroll">
+          <table id="catalog-table" aria-label="인증키 목록">
+            <colgroup><col><col><col><col></colgroup>
+            <thead><tr><th scope="col">이름</th><th scope="col">기능 · 버전</th><th scope="col">인증키 형식</th><th scope="col">적용 플랫폼</th></tr></thead>
+          </table>
+        </div>
+        <p id="catalog-empty" hidden>검색 결과가 없습니다.</p>
+      </div>
+      <form id="catalog-editor" hidden>
+        <div class="catalog-heading"><h3>인증키 수정</h3><button type="button" id="catalog-cancel">목록으로</button></div>
+        <div class="catalog-product">
+          <label>분류<select name="category"><option>어플</option><option>프로그램</option><option>서버</option></select></label>
+          <label>이름<input name="productName" required maxlength="160" autocomplete="off"></label>
+        </div>
+        <div id="catalog-rules"></div>
+        <div class="catalog-actions">
+          <button type="button" id="catalog-add-rule">＋ 행 추가</button>
+          <button type="submit" id="catalog-save">저장</button>
+        </div>
+      </form>
+      <p id="catalog-message" role="status" aria-live="polite"></p>
+      <button id="catalog-reload" type="button" hidden>다시 불러오기</button>
     </section>
 
     <section class="home-modal-panel" data-modal-panel="ledger-auth" hidden>
@@ -899,32 +973,69 @@
       </div>
     </section>
 
-    <section class="home-modal-panel" data-modal-panel="staff-auth" hidden>
+    <section class="home-modal-panel" data-modal-panel="staff-select" hidden>
       <div class="section-heading modal-heading">
         <span class="step-number">CN</span>
-        <div>
-          <h2>직원 전용 페이지입니다.</h2>
-          <p>인증키를 입력해주세요.</p>
-        </div>
+        <div><h2>직원전용</h2></div>
+      </div>
+      <div class="admin-menu-grid">
+        <button type="button" class="admin-menu-button" data-modal-target="staff-auth">코드노트</button>
+        <button type="button" class="admin-menu-button" data-modal-target="partner-auth">협력사</button>
+      </div>
+    </section>
+
+    {% for area, label in [('staff', '코드노트'), ('partner', '협력사')] %}
+    <section class="home-modal-panel" data-modal-panel="{{ area }}-auth" hidden>
+      <div class="section-heading modal-heading">
+        <span class="step-number">CN</span>
+        <div><h2>{{ label }}</h2></div>
       </div>
       <div class="admin-auth-box">
-        <form id="staff-auth-form">
-          <input class="admin-auth-input" id="staff-auth-key" type="password" autocomplete="off" placeholder="인증키를 입력해주세요." aria-label="직원 인증키">
-          <p class="admin-popup-error" id="staff-auth-error" hidden></p>
+        <form id="{{ area }}-auth-form">
+          <input class="admin-auth-input" id="{{ area }}-auth-key" type="password" autocomplete="off" placeholder="인증키" aria-label="인증키">
+          <p class="admin-popup-error" id="{{ area }}-auth-error" role="alert" hidden></p>
           <div class="admin-popup-actions">
-            <button class="admin-popup-button" type="button" data-modal-close>닫기</button>
-            <button class="admin-popup-button primary" id="staff-auth-confirm" type="submit">확인</button>
+            <button class="admin-popup-button" type="button" data-modal-target="staff-select">뒤로</button>
+            <button class="admin-popup-button primary" id="{{ area }}-auth-confirm" type="submit">인증확인</button>
           </div>
         </form>
       </div>
     </section>
+    {% endfor %}
+
+    <section class="home-modal-panel" data-modal-panel="partner-home" hidden>
+      <button class="back-mini" type="button" data-modal-target="staff-select">← 직원전용</button>
+      <div class="section-heading modal-heading">
+        <span class="step-number">CN</span>
+        <div><h2>협력사</h2><p>인증확인</p></div>
+      </div>
+      <div class="partner-tools" id="partner-tools">
+        <div class="admin-menu-grid">
+          <button type="button" class="admin-menu-button" id="partner-upload">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>파일 업로드
+          </button>
+          <button type="button" class="admin-menu-button" id="partner-browse" aria-controls="partner-files" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>파일 다운로드
+          </button>
+        </div>
+        <input type="file" id="partner-picker" multiple hidden>
+        <div class="partner-drop" id="partner-drop" hidden>업로드할 파일을 여기에 끌어다 놓으세요.</div>
+        <p class="partner-feedback" id="partner-feedback" role="status" aria-live="polite"></p>
+        <div id="partner-files" hidden>
+          <label><input type="checkbox" id="partner-all">전체 선택</label>
+          <div id="partner-list"></div>
+          <button type="button" class="admin-popup-button primary" id="partner-download" disabled>선택 다운로드</button>
+        </div>
+      </div>
+    </section>
 
     <section class="home-modal-panel" data-modal-panel="staff-home" hidden>
+      <button class="back-mini" type="button" data-modal-target="staff-select">← 직원전용</button>
       <div class="section-heading modal-heading">
         <span class="step-number">CN</span>
         <div>
           <h2>CodeNote 직원전용</h2>
-          <p>이용할 메뉴를 선택해주세요.</p>
+          <p>인증확인</p>
         </div>
       </div>
       <div class="staff-menu-grid">
@@ -976,7 +1087,6 @@
         <span class="step-number">CN</span>
         <div>
           <h2>포렌식 자료</h2>
-          <p>관리자 인증키를 입력해주세요.</p>
         </div>
       </div>
       <div class="admin-auth-box">
@@ -997,7 +1107,6 @@
         <span class="step-number">CN</span>
         <div>
           <h2>코드노트 포렌식 프로그램 다운로드</h2>
-          <p>다운로드 전 코드노트 전용 인증키를 다시 입력해주세요.</p>
         </div>
       </div>
       <div class="admin-auth-box">
@@ -1059,6 +1168,8 @@
   </div>
 </div>
 
+<script src="/static/partner-files.js?v=1" defer></script>
+<script src="/static/key-catalog.js?v=1" defer></script>
 <script>
 (function () {
   const modal = document.getElementById('home-modal');
@@ -1098,8 +1209,10 @@
   let lastFocused = null;
   let recruitEnabled = false;
   let noticeEnabled = false;
+  const catalog = document.getElementById('key-catalog');
 
   function openModal(target) {
+    if (!catalog.hidden && target !== 'catalog-home') catalog.dispatchEvent(new Event('catalog-close'));
     let found = false;
     let activePanel = null;
     panels.forEach((panel) => {
@@ -1144,7 +1257,7 @@
       ledgerKeyMessage.textContent = '';
       loadLedgerKeys().catch(error => { ledgerKeyMessage.textContent = error.message; });
     }
-    if (target === 'staff-auth' || target === 'ledger-auth') {
+    if (['staff-auth', 'partner-auth', 'catalog-auth', 'ledger-auth'].includes(target)) {
       const staffAuthError = activePanel.querySelector('.admin-popup-error');
       const staffAuthKey = activePanel.querySelector('input[type="password"]');
       staffAuthError.hidden = true;
@@ -1167,6 +1280,7 @@
   }
 
   function closeModal() {
+    if (!catalog.hidden) catalog.dispatchEvent(new Event('catalog-close'));
     modal.classList.remove('is-open');
     modal.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('modal-open');
@@ -1243,21 +1357,20 @@
     openModal('staff-auth');
   }
 
-  if (staffEntryButton) {
-    staffEntryButton.addEventListener('click', () => openStaffPanel('staff-home'));
-  }
-
   function bindStaffLogin(staffAuthForm, endpoint, onSuccess) {
+    const isLedger = staffAuthForm.id === 'ledger-auth-form';
     const staffAuthKey = staffAuthForm.querySelector('input[type="password"]');
     const staffAuthError = staffAuthForm.querySelector('.admin-popup-error');
     const staffAuthConfirm = staffAuthForm.querySelector('button[type="submit"]');
+    const buttonLabel = staffAuthConfirm.textContent;
     staffAuthForm.addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (staffAuthConfirm.disabled) return;
       const code = staffAuthKey.value.trim();
       staffAuthError.hidden = true;
       staffAuthError.textContent = '';
       if (!code) {
-        staffAuthError.textContent = '인증키를 입력해주세요.';
+        staffAuthError.textContent = isLedger ? '인증키를 입력해주세요.' : '인증불가';
         staffAuthError.hidden = false;
         staffAuthKey.focus();
         return;
@@ -1272,32 +1385,42 @@
           body: JSON.stringify({code})
         });
         if (!response.ok) {
-          staffAuthError.textContent = response.status >= 500
+          staffAuthError.textContent = !isLedger ? '인증불가' : response.status >= 500
             ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.'
-            : (staffAuthForm.id === 'ledger-auth-form' ? '가계부에 등록된 활성 인증키를 확인해 주세요.' : '유효한 인증키가 아닙니다.');
+            : '가계부에 등록된 활성 인증키를 확인해 주세요.';
           staffAuthError.hidden = false;
           return;
         }
+        const data = await response.json();
+        if (data.status !== 'ok') throw new Error();
         staffAuthKey.value = '';
-        if (!staffAuthForm.closest('[data-modal-panel]').hidden && modal.getAttribute('aria-hidden') === 'false') onSuccess();
+        if (!staffAuthForm.closest('[data-modal-panel]').hidden && modal.getAttribute('aria-hidden') === 'false') onSuccess(data);
       } catch (_) {
-        staffAuthError.textContent = '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.';
+        staffAuthError.textContent = isLedger ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.' : '인증불가';
         staffAuthError.hidden = false;
       } finally {
         staffAuthConfirm.disabled = false;
-        staffAuthConfirm.textContent = '확인';
+        staffAuthConfirm.textContent = buttonLabel;
       }
     });
   }
 
   bindStaffLogin(document.getElementById('staff-auth-form'), '/api/staff/auth', () => openModal('staff-home'));
+  bindStaffLogin(document.getElementById('catalog-auth-form'), '/api/key-catalog/auth', () => {
+    openModal('catalog-home');
+    catalog.dispatchEvent(new Event('catalog-open'));
+  });
+  bindStaffLogin(document.getElementById('partner-auth-form'), '/api/partner/auth', data => {
+    document.getElementById('partner-tools').dispatchEvent(new CustomEvent('partner-login', {detail: data}));
+    openModal('partner-home');
+  });
   bindStaffLogin(document.getElementById('ledger-auth-form'), '/api/staff/ledger-auth', () => window.location.replace('/staff/ledger'));
 
   async function ledgerKeyRequest(path, options = {}) {
     const res = await fetch('/api/recruit/ledger-keys' + path, {cache:'no-store', ...options});
     if (res.status === 401 || res.status === 403) {
       openModal('contact-admin-auth');
-      adminAuthError.textContent = '보안키로 다시 인증해 주세요.';
+      adminAuthError.textContent = '권한이 없습니다';
       adminAuthError.hidden = false;
       throw new Error(adminAuthError.textContent);
     }
@@ -1359,7 +1482,7 @@
       staffForensicsAuthError.hidden = true;
       staffForensicsAuthError.textContent = '';
       if (!code) {
-        staffForensicsAuthError.textContent = '인증키를 입력해주세요.';
+        staffForensicsAuthError.textContent = '인증불가';
         staffForensicsAuthError.hidden = false;
         staffForensicsAuthKey.focus();
         return;
@@ -1375,15 +1498,13 @@
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
-          staffForensicsAuthError.textContent = response.status === 502
-            ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.'
-            : '유효한 관리자 인증키가 아닙니다.';
+          staffForensicsAuthError.textContent = '인증불가';
           staffForensicsAuthError.hidden = false;
           return;
         }
         openModal('staff-forensics-resources');
       } catch (_) {
-        staffForensicsAuthError.textContent = '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.';
+        staffForensicsAuthError.textContent = '인증불가';
         staffForensicsAuthError.hidden = false;
       } finally {
         staffForensicsAuthConfirm.disabled = false;
@@ -1399,7 +1520,7 @@
       staffCodenoteAuthError.hidden = true;
       staffCodenoteAuthError.textContent = '';
       if (!code) {
-        staffCodenoteAuthError.textContent = '인증키를 입력해주세요.';
+        staffCodenoteAuthError.textContent = '인증불가';
         staffCodenoteAuthError.hidden = false;
         staffCodenoteAuthKey.focus();
         return;
@@ -1415,7 +1536,7 @@
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.downloadUrl) {
-          staffCodenoteAuthError.textContent = '권한이 없는 사용자입니다.';
+          staffCodenoteAuthError.textContent = '권한이 없습니다';
           staffCodenoteAuthError.hidden = false;
           return;
         }
@@ -1423,7 +1544,7 @@
         openModal('staff-forensics-resources');
         window.location.assign(data.downloadUrl);
       } catch (_) {
-        staffCodenoteAuthError.textContent = '권한이 없는 사용자입니다.';
+        staffCodenoteAuthError.textContent = '권한이 없습니다';
         staffCodenoteAuthError.hidden = false;
       } finally {
         staffCodenoteAuthConfirm.disabled = false;

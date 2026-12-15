@@ -1,6 +1,7 @@
 """Shared PostgreSQL storage for the staff ledger and public site settings."""
 import hashlib
 import os
+from pathlib import Path
 from uuid import uuid4
 
 import psycopg
@@ -18,6 +19,34 @@ def initialize():
     with connect() as db:
         # Keep concurrent starts from racing during table creation.
         db.execute("SELECT pg_advisory_xact_lock(680549132)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_key_catalog (
+                id INTEGER PRIMARY KEY, product JSONB NOT NULL,
+                revision INTEGER NOT NULL DEFAULT 1
+            )
+        """)
+        # The attachment is only an initial import. Never merge over user edits on restart.
+        if not db.execute("SELECT 1 FROM codenote_key_catalog LIMIT 1").fetchone():
+            source = Path(__file__).parent / "resources" / "key_catalog.json"
+            db.execute("""
+                INSERT INTO codenote_key_catalog (id, product)
+                SELECT n, item FROM jsonb_array_elements(%s::jsonb) WITH ORDINALITY AS seed(item, n)
+                ON CONFLICT (id) DO NOTHING
+            """, (source.read_text(encoding="utf-8"),))
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_partner_files (
+                id UUID PRIMARY KEY, filename TEXT NOT NULL,
+                size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0),
+                uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_partner_chunks (
+                file_id UUID NOT NULL REFERENCES codenote_partner_files(id) ON DELETE CASCADE,
+                part INTEGER NOT NULL CHECK (part >= 0), content BYTEA NOT NULL,
+                PRIMARY KEY (file_id, part)
+            )
+        """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS codenote_site_state (
                 id SMALLINT PRIMARY KEY CHECK (id = 1),

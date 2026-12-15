@@ -8,14 +8,21 @@ from fastapi import HTTPException, Request
 import database
 
 STAFF_SESSION_COOKIE = "codenote_staff_session"
+PARTNER_SESSION_COOKIE = "codenote_partner_session"
+CATALOG_SESSION_COOKIE = "codenote_catalog_session"
 STAFF_SESSION_SECONDS = 30 * 60
 
 
 @dataclass(frozen=True)
 class StaffSession:
     expires_at: float
-    ledger_manager: bool
+    area: str
+    manager: bool
     ledger_key_id: UUID | None
+
+    @property
+    def ledger_manager(self):
+        return self.area in ("staff", "ledger") and self.manager
 
 
 _sessions = {}
@@ -26,26 +33,58 @@ def is_ledger_security_key(code):
     return code == "codenote.kyh"
 
 
-def issue_staff_session(approved_code, ledger_key_id=None):
+def issue_staff_session(approved_code, ledger_key_id=None, *, area="staff"):
     now = time.time()
     token = secrets.token_urlsafe(32)
     with _lock:
         for expired in [key for key, value in _sessions.items() if value.expires_at <= now]:
             del _sessions[expired]
-        _sessions[token] = StaffSession(now + STAFF_SESSION_SECONDS, is_ledger_security_key(approved_code), ledger_key_id)
+        _sessions[token] = StaffSession(now + STAFF_SESSION_SECONDS, area, is_ledger_security_key(approved_code), ledger_key_id)
     return token
 
 
-def staff_session(request: Request):
+def _session(request, cookie):
     with _lock:
-        session = _sessions.get(request.cookies.get(STAFF_SESSION_COOKIE))
+        session = _sessions.get(request.cookies.get(cookie))
         return session if session and session.expires_at > time.time() else None
 
 
+def staff_session(request: Request):
+    session = _session(request, STAFF_SESSION_COOKIE)
+    return session if session and session.area == "staff" else None
+
+
+def clear_session(request, cookie, area):
+    token = request.cookies.get(cookie)
+    with _lock:
+        session = _sessions.get(token)
+        if session and session.area == area:
+            _sessions.pop(token)
+
+
+def require_catalog(request: Request):
+    session = _session(request, CATALOG_SESSION_COOKIE)
+    if not session or session.area != "catalog" or not session.manager:
+        raise HTTPException(403, "권한이 없습니다")
+
+
+def require_partner(request: Request):
+    session = _session(request, PARTNER_SESSION_COOKIE)
+    if not session or session.area != "partner":
+        raise HTTPException(401, "인증불가")
+    return session
+
+
+def require_partner_upload(request: Request):
+    if not require_partner(request).manager:
+        raise HTTPException(403, "권한이 없습니다")
+
+
 def ledger_session(request: Request):
-    session = staff_session(request)
-    if session and (session.ledger_manager or
-                    (session.ledger_key_id is not None and database.ledger_key_exists(session.ledger_key_id))):
+    session = _session(request, STAFF_SESSION_COOKIE)
+    if not session or session.area not in ("ledger", "staff"):
+        return None
+    if session.ledger_manager or (session.ledger_key_id is not None and database.ledger_key_exists(session.ledger_key_id)):
         return session
     return None
 
