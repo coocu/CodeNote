@@ -1,8 +1,11 @@
 """Homepage editor. Store structured changes only, never templates or user HTML."""
+import gzip
 import json
 import re
 from collections import Counter
+from functools import lru_cache
 from hashlib import blake2s
+from pathlib import Path
 from io import BytesIO
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -606,6 +609,26 @@ def save_changes(changes, images):
     return {"revision": str(revision)}
 
 
+@lru_cache(maxsize=1)
+def editor_styles():
+    # These files are the page templates' local stylesheets. Share one copy
+    # across every screen in an editing session. No client-controlled paths.
+    root = Path(__file__).resolve().parent / "static"
+    names = ("style.css", "key-catalog.css", "store_materials.css", "ledger.css",
+             "css/local-kiosk.css", "css/biketaja.css", "css/project-gallery.css", "css/catstudy.css")
+    return {"/static/" + name: (root / name).read_text(encoding="utf-8") for name in names}
+
+
+def editor_json(request, data):
+    headers = {**PRIVATE, "Vary": "Accept-Encoding"}
+    payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str).encode()
+    accepted = request.headers.get("accept-encoding", "").lower().split(",")
+    if len(payload) > 2048 and any(enc.strip() == "gzip" for enc in accepted):
+        payload = gzip.compress(payload, compresslevel=3)
+        headers["Content-Encoding"] = "gzip"
+    return Response(payload, media_type="application/json", headers=headers)
+
+
 def install(app, templates, guard, views, check_auth, check_area, site_url):
     router = APIRouter(dependencies=[Depends(guard)], include_in_schema=False)
 
@@ -627,9 +650,7 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
             return db.execute("""SELECT h.revision, h.pages, s.notice_content AS notice
                 FROM codenote_homepage h JOIN codenote_site_state s ON s.id=h.id WHERE h.id=1""").fetchone()
 
-    @router.post("/api/homepage/preview/{page}")
-    def preview(request: Request, page: str, patch: Patch, response: Response):
-        response.headers.update(PRIVATE)
+    def build_preview(request, page, patch):
         if page in ("ledger", "ledger_user"):
             from ledger import today_kst
             html = templates.get_template("ledger.html").render(
@@ -649,6 +670,17 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
             raise HTTPException(404)
         return render(html, page, patch, editing=True)
 
+    @router.get("/api/homepage/start")
+    def start(request: Request, response: Response):
+        state = content(response)
+        home = Patch.model_validate(state["pages"].get("index", {}))
+        return editor_json(request, {**state, "home": build_preview(request, "index", home),
+                                     "styles": editor_styles()})
+
+    @router.post("/api/homepage/preview/{page}")
+    def preview(request: Request, page: str, patch: Patch):
+        return editor_json(request, build_preview(request, page, patch))
+
     @router.post("/api/homepage")
     def save(request: Request, response: Response, changes: str = Form(), files: list[UploadFile] = File(default=[])):
         response.headers.update(PRIVATE)
@@ -665,7 +697,7 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
             for name, patch in draft.pages.items():
                 if not patch.gates:
                     continue
-                source = preview(request, name, patch, response)["html"]
+                source = build_preview(request, name, patch)["html"]
                 doc = BeautifulSoup(source, "html.parser")
                 controls = {tag["data-control"]: tag for tag in doc.select("[data-control]")}
                 for key, gate in patch.gates.items():

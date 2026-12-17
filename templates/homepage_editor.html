@@ -4,17 +4,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>홈페이지 수정 · 코드노트 관리자</title>
-  <link rel="stylesheet" href="/static/homepage-editor.css?v=4">
+  <link rel="stylesheet" href="/static/homepage-editor.css?v=7">
   <script type="application/json" id="routes">{{ {"builtins": builtins, "reserved": reserved}|tojson }}</script>
   <script src="/static/homepage-access.js?v=1" data-editor defer></script>
-  <script src="/static/homepage-editor.js?v=4" defer></script>
+  <script src="/static/homepage-editor.js?v=7" defer></script>
 </head>
 <body>
   <header>
     <button id="home" aria-label="메인 화면" title="메인 화면">CN</button>
     <h1>홈페이지 수정</h1>
     <button id="back" aria-label="이전 화면" title="이전 화면" disabled>←</button>
-    <select id="screen" aria-label="편집할 화면">
+    <select id="screen" hidden disabled aria-hidden="true">
       <option value="index">메인 화면</option>
       <optgroup label="서비스">
         <option value="index/codenote-services">CodeNote 서비스</option>
@@ -84,8 +84,10 @@
     <button class="primary" id="save" disabled>변경사항 저장</button>
     <a class="close" href="/" aria-label="편집 종료" title="편집 종료">×</a>
   </header>
-  <main>
-    <iframe id="site" title="홈페이지 직접 편집" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+  <main aria-busy="true">
+    <iframe id="site" aria-label="홈페이지 편집 영역" sandbox="allow-same-origin allow-scripts" referrerpolicy="no-referrer"
+            srcdoc="<!doctype html><html lang=ko><head><meta http-equiv=Content-Security-Policy content=&quot;default-src 'none'; script-src 'none'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; form-action 'none'; base-uri 'none'&quot;></head><body></body></html>"></iframe>
+    <div id="loading" role="status"><span>홈페이지를 불러오는 중…</span><button type="button" id="retry" hidden>다시 시도</button></div>
     <div id="guides" hidden aria-hidden="true">
       <div id="guide-box"></div><div id="guide-x"></div><div id="guide-y"></div>
       <div id="matches"></div><span id="guide-label"></span>

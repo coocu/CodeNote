@@ -3,6 +3,8 @@
   const $ = id => document.getElementById(id);
   const frame = $('site'), selector = $('screen'), editor = $('editor');
   const manager = $('manager'), items = $('items');
+  const loading = $('loading'), retry = $('retry');
+  let styles = {}, switching = false;
   const routes = JSON.parse($('routes').textContent);
   const names = new Map(Array.from(selector.options, o => [o.value, o.textContent]));
   const panels = '[data-modal-panel],[data-recruit-modal-panel]';
@@ -51,12 +53,14 @@
   }
   function status() {
     const dirty = changed();
-    $('state').textContent = busy ? '처리 중…' : dirty ? '저장 전' : '편집 중';
+    $('state').textContent = busy ? (switching ? '화면 여는 중…' : '처리 중…') :
+      !current ? '다시 시도' : dirty ? '저장 전' : '편집 중';
+    frame.parentElement.setAttribute('aria-busy',String(busy));
     $('state').classList.toggle('dirty', dirty);
     $('save').disabled = busy || !dirty;
     $('undo').disabled = busy || (!history.length && !active?.dirty);
     $('back').disabled = busy || (!trail.length && !gateView);
-    selector.disabled = $('arrange').disabled = $('home').disabled = $('add').disabled = $('manage').disabled = busy || !current;
+    $('arrange').disabled = $('home').disabled = $('add').disabled = $('manage').disabled = busy || !current;
     document.body.classList.toggle('busy', busy);
   }
   function checkpoint() {
@@ -64,6 +68,16 @@
     if (history.length > 40) history.shift();
   }
   async function request(path, options={}) {
+    const controller=new AbortController();
+    const timeout=path ? setTimeout(()=>controller.abort(),15000) : null;
+    try {
+      return await readResponse(path,{...options,signal:controller.signal});
+    } catch (err) {
+      if (controller.signal.aborted) throw Error('화면 요청이 지연되고 있습니다. 다시 시도해 주세요.');
+      throw err;
+    } finally {clearTimeout(timeout);}
+  }
+  async function readResponse(path,options) {
     const res = await fetch('/api/homepage' + path, {cache:'no-store', ...options});
     if (res.status === 401 || res.status === 403)
       throw Error('인증이 만료됐습니다. 새 탭에서 관리자 인증 후 이 창에서 다시 시도해 주세요.');
@@ -78,7 +92,11 @@
     status();
     try { await fn(); }
     catch (err) { message(err.message, true); }
-    finally { busy = false; status(); }
+    finally {
+      busy = switching = false;
+      document.body.classList.remove('switching');
+      status();
+    }
   }
   const css = [
     '.cn-input-edit{display:block!important;width:auto!important;padding:4px 7px!important;margin:4px 0 0 auto!important;border:none!important;background:transparent!important;font-size:12px!important;color:#265ae8!important;cursor:pointer}',
@@ -87,7 +105,11 @@
     '.cn-picking [data-pos]:hover{outline:2px dashed #e42879!important;outline-offset:2px;cursor:crosshair!important}',
     '.cn-picked{outline:2px solid #245ee8!important;outline-offset:2px;background-color:#2563eb0f!important}',
     '[data-cne]:not(a,button,[aria-hidden=true]):hover,#site-notice-content:hover{outline:1px dashed #527fee;outline-offset:3px;cursor:text}',
-    'a [data-cne]:hover,button [data-cne]:hover,[data-modal-target]:hover{cursor:pointer!important}',
+    '[data-control]:hover{cursor:pointer!important}',
+    '[data-control] [data-cne]:not(img):hover{cursor:text!important;outline:1px dashed #527fee;outline-offset:3px}',
+    '[data-control] .cn-part{outline:2px solid #2563eb!important;outline-offset:3px;background-color:#eaf1ff!important}',
+    '.home-action-card:hover{transform:none!important}',
+    'html{scroll-behavior:auto!important}',
     '[data-pos][draggable=true]{-webkit-user-drag:element}',
     '.cn-selected{outline:2px solid #2563eb!important;outline-offset:3px}',
     'cn-edit{display:inline!important;white-space:pre-wrap;overflow-wrap:anywhere;background:#eff5ff;color:#182841;outline:2px solid #2563eb;outline-offset:3px;border-radius:3px;cursor:text;user-select:text!important;-webkit-user-select:text!important}',
@@ -189,7 +211,7 @@
     if (!control || !next || ['staff_forensics_links','store_materials','ledger','ledger_user'].includes(page())) return false;
     if (control.closest('form') || control.matches('.back-mini,[download]')) return false;
     if (control.matches('[data-modal-target],[data-recruit-modal-target]')) return true;
-    const href=control.getAttribute('href');
+    const href=control.dataset.destination;
     if (!href) return false;
     const url=new URL(href,location.origin);
     if (url.origin!==location.origin) return url.protocol==='https:';
@@ -305,30 +327,70 @@
     }};
   }
 
-  // Safari may deliver the previous iframe's load event during a fast switch.
-  // Bind as soon as this document has parsed, without waiting for its photos.
-  function mount(source) {
-    const marker=uid();
-    source.documentElement.dataset.editorFrame=marker;
-    return new Promise((resolve,reject)=>{
-      let timer;
-      const timeout=setTimeout(()=>{
-        clearInterval(timer);
-        frame.onload=null;
-        reject(Error('화면을 불러오지 못했습니다. 다시 시도해 주세요.'));
-      },15000);
-      const check=()=>{
-        const next=frame.contentDocument;
-        if (next?.documentElement?.dataset.editorFrame!==marker || next.readyState==='loading') return;
-        clearInterval(timer);
-        clearTimeout(timeout);
-        frame.onload=null;
-        resolve(next);
-      };
-      frame.onload=check;
-      timer=setInterval(check,16);
-      frame.srcdoc='<!doctype html>'+source.documentElement.outerHTML;
-    });
+  // Keep a single sandboxed document. Build each replacement offscreen, then
+  // swap the root in one operation. No frame navigation or image-load barrier.
+  function prepare(key,result,panel) {
+    const source = new DOMParser().parseFromString(result.html,'text/html');
+    if (!source.body?.firstElementChild) throw Error('편집할 화면이 비어 있습니다.');
+    if (panel && !Array.from(source.querySelectorAll(panels)).some(el=>
+        (el.dataset.modalPanel || el.dataset.recruitModalPanel)===panel)) {
+      throw Error('해당 화면을 찾지 못했습니다.');
+    }
+    // Only the parent editor can navigate. Leave no native links in the
+    // canvas, including on touch, keyboard activation or an interrupted drag.
+    for (const link of source.querySelectorAll('a[href]')) {
+      link.dataset.destination=link.getAttribute('href');
+      link.removeAttribute('href');
+      link.removeAttribute('target');
+      link.setAttribute('role','button');
+      link.tabIndex=0;
+    }
+    for (const el of source.querySelectorAll('script,iframe,base,object,embed,meta[http-equiv]')) el.remove();
+    for (const el of source.querySelectorAll('*')) {
+      for (const name of el.getAttributeNames()) if (name.startsWith('on')) el.removeAttribute(name);
+    }
+    for (const link of source.querySelectorAll('link[rel=stylesheet]')) {
+      const path=new URL(link.getAttribute('href'),location.href).pathname;
+      if (!Object.hasOwn(styles,path)) continue;
+      const style=source.createElement('style');
+      style.textContent=styles[path];
+      if (link.media) style.media=link.media;
+      link.replaceWith(style);
+    }
+    for (const img of source.images) {
+      const file = files.get(img.getAttribute('src'));
+      if (file) img.src=file.url;
+      img.loading='lazy';
+      img.decoding='async';
+    }
+    if (key==='staff_forensics_links') source.body.firstElementChild.classList.add('cn-links');
+    source.head.append(element('style',css));
+    source.querySelectorAll('button[disabled]').forEach(button=>button.disabled=false);
+    source.querySelectorAll('input,textarea').forEach(input=>{input.readOnly=true;input.autocomplete='off';});
+    for (const el of source.querySelectorAll('#homepage-edit-menu,#ledger-key-menu,#partner-delete')) el.hidden=false;
+    source.getElementById('ledger-key-menu')?.parentElement.classList.add('with-ledger-keys');
+    const announcement=source.getElementById('site-notice-content');
+    if (announcement) announcement.textContent=notice;
+    for (const el of source.querySelectorAll('[data-pos],[data-item]')) el.draggable=true;
+    return source;
+  }
+  function mount(source,fields) {
+    const next=frame.contentDocument;
+    if (!next?.documentElement) throw Error('편집 영역을 열지 못했습니다. 다시 시도해 주세요.');
+    const previous=doc;
+    const policy=next.head.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    const node=next.adoptNode(source.documentElement);
+    if (policy) node.querySelector('head').prepend(policy.cloneNode(true));
+    next.replaceChild(node,next.documentElement);
+    doc=next;
+    if (doc!==previous) bindDocument();
+    embedded.clear();
+    originals={...fields};
+    const bike=doc.querySelector('.bike-filter');
+    if (bike) bike.hidden=false;
+    const tab=doc.querySelector('.platform-tab.active') || doc.querySelector('.platform-tab,.bike-filter [data-screen]');
+    if (tab) selectPlatform(tab);
+    for (const form of doc.querySelectorAll('form[id$="-auth-form"]')) enableAuthField(form);
   }
   async function load(id, refresh=false, scroll, focusItem) {
     if (!names.has(id)) return;
@@ -341,36 +403,18 @@
 
     const [key,panel] = id.split('/');
     const position = scroll || (id === current ? getScroll() : {y:0,popup:0});
-    const resources=id==='index/staff-forensics-resources' ? await preview('staff_forensics_links') : null;
-    if (!doc || key !== page() || refresh) {
-      const result = await preview(key);
-      const source = new DOMParser().parseFromString(result.html,'text/html');
-      for (const img of source.images) {
-        const file = files.get(img.getAttribute('src'));
-        if (file) img.src = file.url;
-        img.loading = 'lazy';
-      }
-      if (key === 'staff_forensics_links') source.body.firstElementChild.classList.add('cn-links');
-      source.head.append(element('style',css));
-      doc = await mount(source);
-      embedded.clear();
-      originals = {...result.fields};
-      bindDocument();
-      const bike = doc.querySelector('.bike-filter');
-      if (bike) bike.hidden = false;
-      const tab = doc.querySelector('.platform-tab.active') || doc.querySelector('.platform-tab,.bike-filter [data-screen]');
-      if (tab) selectPlatform(tab);
-      // Disabled live actions still need to open their text editor. The sandbox
-      // has no site scripts and every click/submit is intercepted below.
-      doc.querySelectorAll('button[disabled]').forEach(button=>button.disabled=false);
-      doc.querySelectorAll('input,textarea').forEach(input=>{input.readOnly=true;input.autocomplete='off';});
-      for (const form of doc.querySelectorAll('form[id$="-auth-form"]')) enableAuthField(form);
-      for (const el of doc.querySelectorAll('#homepage-edit-menu,#ledger-key-menu,#partner-delete')) el.hidden = false;
-      doc.getElementById('ledger-key-menu')?.parentElement.classList.add('with-ledger-keys');
-      const announcement = doc.getElementById('site-notice-content');
-      if (announcement) announcement.textContent = notice;
-      for (const el of doc.querySelectorAll('[data-pos],[data-item]')) el.draggable = true;
+    const replace=!doc || key!==page() || refresh;
+    const needsLinks=id==='index/staff-forensics-resources';
+    if (current && (replace || needsLinks)) {
+      switching=true;
+      document.body.classList.add('switching');
+      status();
     }
+    const [result,resources]=await Promise.all([
+      replace ? preview(key) : null,
+      needsLinks ? preview('staff_forensics_links') : null
+    ]);
+    if (replace) mount(prepare(key,result,panel),result.fields);
     if (resources) {
       // This list is served separately on the live site. Keep its own patch IDs
       // when editing it directly inside the authenticated resources popup.
@@ -426,11 +470,12 @@
   function destination(el) {
     const next = afterLogin[el.closest('button[type=submit]')?.form?.id];
     if (next) return 'index/' + next;
-    const link = el.closest('[data-modal-target],[data-recruit-modal-target],a[href]');
+    const link = el.closest('[data-modal-target],[data-recruit-modal-target],a[data-destination]');
     if (!link) return;
     const target = link.dataset.modalTarget || link.dataset.recruitModalTarget;
     if (target) return page() + '/' + target;
-    const href = link.getAttribute('href');
+    const href = link.dataset.destination;
+    if (!href) return;
     if (href.startsWith('#')) return page() + '/' + href.slice(1);
     const url = new URL(href,location.origin);
     if (url.origin !== location.origin) return;
@@ -477,8 +522,11 @@
   function textNodes(node) {
     return Array.from(node.childNodes).filter(child=>child.nodeType===3 && child.data.trim());
   }
+  function hit(event) {
+    return event.target?.nodeType===1 ? event.target : event.target?.parentElement;
+  }
   function clicked(event) {
-    const el = event.target.closest('[data-cne],#site-notice-content');
+    const el = hit(event)?.closest('[data-cne],#site-notice-content');
     if (!el) return;
     const key = pick(el);
     if (!key?.endsWith('.text0')) return {el,key};
@@ -542,7 +590,7 @@
     }
     const id=destination(control);
     if (id && names.has(id) && id!==current) return screen(id);
-    const href=control.getAttribute('href');
+    const href=control.dataset.destination;
     if (!href || href==='#' || control.hasAttribute('download')) return;
     const url=new URL(href,location.origin);
     if (url.origin===location.origin && url.hash && (id===current || href.startsWith('#'))) {
@@ -602,8 +650,8 @@
     refresh(id);
   }
   function handleClick(event) {
-    const el=event.target;
-    if (el.closest('cn-edit')) return;
+    const el=hit(event);
+    if (!el || el.closest('cn-edit')) return;
     if (el.matches('[data-test-key]') && !busy) {finish();return;}
     event.preventDefault();
     if (busy) return;
@@ -622,6 +670,8 @@
     if (el.matches('.home-modal-backdrop,.recruit-modal-backdrop')) return go(page());
     const target=clicked(event);
     const control=el.closest('[data-control]');
+    if (control && target?.key && target.el.closest('[data-control]')===control &&
+        /\.(text[0-9]+|image)$/.test(target.key)) return edit(target.el,target.key);
     if (control) return openButton(control,target);
     if (target) edit(target.el,target.key);
   }
@@ -629,7 +679,7 @@
   function position() {
     if (!active) return;
     const {el,inline,control} = active;
-    const rect = (inline || control || el).getBoundingClientRect(), frameBox = frame.getBoundingClientRect();
+    const rect = (inline || el || control).getBoundingClientRect(), frameBox = frame.getBoundingClientRect();
     const viewport = window.visualViewport;
     const width = viewport?.width || innerWidth, height = viewport?.height || innerHeight;
     const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
@@ -677,6 +727,7 @@
     } else if (key==='notice') el.textContent=value;
     else if (!a.update && !['image','href'].includes(attr)) el.setAttribute(attr,value);
     (a.control || el).classList.remove('cn-selected');
+    el.classList.remove('cn-part');
     active=null;
     editor.hidden=true;
     editor.replaceChildren();
@@ -737,6 +788,7 @@
       sel.removeAllRanges();sel.addRange(range);
     } else {
       (control || el).classList.add('cn-selected');
+      if (control && el!==control) el.classList.add('cn-part');
       const parts=control ? buttonParts(control) : [];
       if (parts.length>1) {
         const select=element('select',null,'button-parts');
@@ -752,7 +804,8 @@
         };
         editor.append(select);
       }
-      const label=element('label',control && isText?'버튼':titleFor(el,key));
+      const label=element('label',control && isText ?
+        (el===control?'버튼 문구':el.matches('strong,h2,h3')?'제목':el.matches('small,p')?'설명':'버튼 문구') : titleFor(el,key));
       editor.append(label);
       if (attr==='href') {
         label.append(button(old || '링크 설정','연결 주소 편집',()=>linkDialog(el,key)));
@@ -767,6 +820,7 @@
         input.value=old;input.maxLength=20000;
         input.rows=attr==='notice'?6:Math.min(6,Math.max(1,Math.ceil(old.length/30)));
         input.oninput=mark;
+        input.setAttribute('aria-label',label.textContent);
         label.append(input);
         input.focus({preventScroll:true});
         input.select();
@@ -775,6 +829,8 @@
     actions.append(button('완료','수정 완료',()=>finish(),'primary'),button('취소','수정 취소',()=>finish(false)));
     if (old!==original) actions.append(button('기본값','기본값 복원',()=>{finish(false);changeField(el,key,original);}));
     if (!control && old && !required) actions.append(button('삭제','선택한 내용 지우기',()=>{finish(false);changeField(el,key,'');},'remove'));
+    if (control && el!==control && isText && old && !required)
+      actions.append(button('문구 삭제','이 문구만 삭제',()=>{finish(false);changeField(el,key,'');},'remove'));
     if (control && attr==='image') actions.append(button('사진만 삭제','사진만 삭제',()=>{finish(false);changeField(el,key,'');},'remove'));
     const item=el.closest('[data-item]');
     if (item && !control) actions.append(button('항목','항목 추가 및 순서 변경',()=>openManager('structure',item.dataset.item)));
@@ -791,7 +847,7 @@
     if (gate || canGate(control,next)) {
       actions.append(button(gate?'인증키 설정':'인증키','인증키 설정',()=>gateSettings(control)));
     }
-    if (control) actions.append(button('삭제','버튼 삭제',()=>removeButton(control),'remove'));
+    if (control) actions.append(button(el===control?'삭제':'버튼 삭제','버튼 삭제',()=>removeButton(control),'remove'));
     editor.append(actions);
     if (next) {
       const dest=destination(control)?.split('/')[0];
@@ -1369,19 +1425,46 @@
     refresh(id);
   }
   function bindDocument() {
-    doc.addEventListener('click',handleClick,true);
+    let press, handled;
+    // A short press on a draggable card must edit its exact child even when
+    // WebKit suppresses the subsequent click. Keyboard clicks still work.
+    doc.addEventListener('click',event=>{
+      const last=handled;
+      handled=null;
+      if (last && event.detail>0 && last===hit(event)?.closest('[data-control]')) {
+        event.preventDefault();
+        return;
+      }
+      handleClick(event);
+    },true);
     doc.addEventListener('submit',e=>e.preventDefault(),true);
     doc.addEventListener('keydown',shortcut);
 
     doc.addEventListener('scroll',()=>{position();},true);
     doc.addEventListener('pointerdown',event=>{
-      if (event.target.closest('cn-edit')) return;
+      const el=hit(event);
+      press=handled=null;
+      if (!el || el.closest('cn-edit')) return;
       finish();
+      const control=el.closest('[data-control]');
+      if (control && !busy && !gateView && !arranging() && event.button===0 && event.isPrimary!==false)
+        press={control,x:event.clientX,y:event.clientY,id:event.pointerId};
+    },true);
+    doc.addEventListener('pointercancel',()=>press=null,true);
+    doc.addEventListener('pointerup',event=>{
+      const down=press;
+      press=null;
+      if (!down || busy || dragging || down.id!==event.pointerId ||
+          Math.hypot(event.clientX-down.x,event.clientY-down.y)>6 ||
+          down.control!==hit(event)?.closest('[data-control]')) return;
+      handled=down.control;
+      handleClick(event);
     },true);
     doc.addEventListener('contextmenu',event=>{
       if (event.target.closest(controls)) event.preventDefault();
     });
     doc.addEventListener('dragstart',event=>{
+      press=null;
       if (active || busy || arranging()) {event.preventDefault();return;}
 
       dragging=event.target.closest('[data-item],[data-pos]');
@@ -1395,6 +1478,11 @@
     doc.addEventListener('dragleave',event=>{if (!event.relatedTarget) unmark();});
   }
   function shortcut(event) {
+    if (['Enter',' '].includes(event.key) && !event.isComposing && event.target.matches?.('a[data-destination],[data-control][role=button]')) {
+      event.preventDefault();
+      event.target.click();
+      return;
+    }
     if (event.key==='Enter' && !event.isComposing && event.target.matches?.('[data-test-key]')) {
       event.preventDefault();
       event.target.form.querySelector('button[type=submit]')?.click();
@@ -1475,13 +1563,27 @@
   window.addEventListener('beforeunload',event => {
     if (base && changed()) {event.preventDefault();event.returnValue='';}
   });
-  task(async () => {
-    const data = await request('');
-    pages = Object.fromEntries(Object.entries(data.pages).map(([name,p])=>[name,{...blank(),...p}]));
-    revision = data.revision;
-    previousNotice = notice = data.notice;
-    updateScreens();
-    base = snapshot();
-    await load('index');
-  });
+  function start() {
+    task(async()=>{
+      retry.hidden=true;
+      loading.querySelector('span').textContent='홈페이지를 불러오는 중…';
+      try {
+        const data=await request('/start');
+        pages=Object.fromEntries(Object.entries(data.pages).map(([name,p])=>[name,{...blank(),...p}]));
+        revision=data.revision;
+        previousNotice=notice=data.notice;
+        styles=data.styles;
+        previewCache.set('index',{body:JSON.stringify(pages.index || {}),pending:Promise.resolve(data.home)});
+        updateScreens();
+        base=snapshot();
+        await load('index');
+        loading.hidden=true;
+      } catch (err) {
+        loading.querySelector('span').textContent=err.message;
+        retry.hidden=false;
+      }
+    });
+  }
+  retry.onclick=start;
+  start();
 })();
