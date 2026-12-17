@@ -4,12 +4,13 @@ import re
 from collections import Counter
 from hashlib import blake2s
 from io import BytesIO
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from bs4 import BeautifulSoup, NavigableString
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
@@ -44,8 +45,44 @@ def safe_link(value):
             or (value.startswith("/") and not value.startswith("//")))
 
 
+# Stable page identifiers are independent of their public URLs.
+BUILTINS = {k: k.replace("_", "-") for k in PAGES if k not in
+            {"index", "recruit", "store_materials", "staff_forensics_links"}}
+RESERVED = {"api", "admin", "staff", "homepage", "static", "download", "docs", "redoc",
+            "health", "ledger", "recruit", "assets", "index", "openapi", "login", "robots", "sitemap"}
+Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=64)]
+
+
+def custom_page(key):
+    return bool(re.fullmatch(r"custom_[a-f0-9]{16}", key))
+
+
+class Move(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item: Key
+    target: Key
+    after: bool
+
+
+class Arrangement(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[Key] = Field(min_length=2, max_length=40)
+    direction: Literal["row", "column"]
+    align: Literal["left", "center", "right"] = "center"
+    gap: int = Field(default=16, ge=0, le=96)
+
+
 class Patch(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    slug: Slug | None = None
+    aliases: list[Slug] = Field(default_factory=list, max_length=100)
+    name: str = Field(default="", max_length=100, pattern=r"^[^\x00]*$")
+    types: dict[Key, Literal["image", "button", "heading", "paragraph", "section"]] = Field(default_factory=dict)
+    align: dict[Key, Literal["left", "center", "right"]] = Field(default_factory=dict)
+    arrangements: list[Arrangement] = Field(default_factory=list, max_length=300)
+    offsets: dict[Key, Annotated[float, Field(ge=0, le=95, allow_inf_nan=False)]] = Field(default_factory=dict)
+    widths: dict[Key, Annotated[int, Field(ge=10, le=100)]] = Field(default_factory=dict)
+    moves: list[Move] = Field(default_factory=list, max_length=2000)
     values: dict[FieldKey, Text] = Field(default_factory=dict)
     added: dict[Key, list[Key]] = Field(default_factory=dict)
     order: dict[Key, list[Key]] = Field(default_factory=dict)
@@ -58,6 +95,9 @@ class Patch(BaseModel):
                 raise ValueError("링크는 https://, /, #, mailto: 또는 tel: 형식으로 입력해 주세요.")
             if key.endswith(".image") and value and not re.fullmatch(MEDIA + r"[0-9a-f]{32}", value):
                 raise ValueError("잘못된 이미지 경로입니다.")
+        grouped = [key for group in self.arrangements for key in group.items]
+        if len(grouped) != len(set(grouped)):
+            raise ValueError("동일한 항목을 여러 묶음에 배치할 수 없습니다.")
         added = [key for keys in self.added.values() for key in keys]
         if len(added) > 1500 or len(added) != len(set(added)):
             raise ValueError("추가 항목 수 또는 식별자를 확인해 주세요.")
@@ -73,8 +113,18 @@ class Changes(BaseModel):
 
     @model_validator(mode="after")
     def check(self):
-        if set(self.pages) - PAGES.keys():
-            raise ValueError("알 수 없는 화면입니다.")
+        owners = {path: page for page, path in BUILTINS.items()}
+        for page, patch in self.pages.items():
+            if custom_page(page):
+                if not patch.slug or not patch.name.strip():
+                    raise ValueError("새 페이지 이름과 주소를 입력해 주세요.")
+            elif page not in PAGES:
+                raise ValueError("알 수 없는 화면입니다.")
+            elif page not in BUILTINS and (patch.slug or patch.aliases):
+                raise ValueError("이 화면의 주소는 변경할 수 없습니다.")
+            for path in [patch.slug, *patch.aliases]:
+                if path and (path in RESERVED or owners.setdefault(path, page) != page):
+                    raise ValueError(f"/{path} 주소는 이미 사용 중입니다.")
         return self
 
     def images(self):
@@ -130,18 +180,26 @@ def _group(tag):
     if classes & {"staff-resource-grid", "project-grid", "hub-selector", "feature-grid",
                   "security-policy-grid", "forensic-grid", "staff-menu-grid", "forensic-price-cta"}:
         return "card"
-    if tag.name == "main" or "home-modal-panel" in classes or "recruit-modal-panel" in classes:
+    if tag.name == "main" or classes & {"pg-container", "home-modal-panel", "recruit-modal-panel"}:
         return "section"
     return None
 
 
-def _new_item(doc, group, kind):
+def _new_item(doc, group, kind, block=None):
     def element(name, text="", **attrs):
         tag = doc.new_tag(name, attrs=attrs)
         if text:
             tag.string = text
         return tag
 
+    if kind == "section":
+        if block == "image":
+            return element("img", alt="", **{"class": ["cn-photo"]})
+        if block == "button":
+            return element("a", "새 버튼", href="#", rel="noopener noreferrer", **{"class": ["cn-button"]})
+        if block in ("heading", "paragraph"):
+            return element("h2" if block == "heading" else "p", "새 제목" if block == "heading" else "새 문구",
+                           **{"class": ["cn-copy"]})
     if kind == "row":
         row = element("tr")
         count = max((sum(int(c.get("colspan", 1)) for c in r.find_all(["td", "th"], recursive=False))
@@ -168,15 +226,101 @@ def _new_item(doc, group, kind):
 
 
 EXTRA_CSS = """
+.cn-arrangement{display:flex!important;flex-wrap:wrap;gap:var(--cn-gap);align-items:stretch;
+grid-column:1/-1;min-width:0;width:100%;margin-block:14px;box-sizing:border-box}
+.cn-arrangement>*{flex:1 1 min(100%,160px)!important;min-width:0;box-sizing:border-box;
+max-width:100%!important;min-height:0;overflow-wrap:anywhere;margin:0!important;align-self:stretch}
+.cn-arrangement>img{display:block;height:auto!important;object-fit:contain!important}
+.cn-arrangement>a,.cn-arrangement>button{justify-content:center;align-items:center}
+.cn-arrangement.cn-stack{flex-direction:column;flex-wrap:nowrap;align-items:var(--cn-align)}
+.cn-arrangement.cn-stack>*{flex:none!important;align-self:auto;text-align:var(--cn-text)}
+.cn-arrangement.cn-stack>:is(p,h1,h2,h3,h4){width:100%}
+@media(max-width:540px){.cn-arrangement:not(.cn-stack)>*{flex-basis:min(100%,135px)!important}}
+
+.cn-photo{display:block;width:70%;height:auto;max-width:100%;border-radius:18px;margin:20px auto}
+.cn-copy{margin:20px 0;line-height:1.65;white-space:pre-line;overflow-wrap:anywhere}
+a.cn-button{display:block;width:fit-content;max-width:100%;margin:16px auto;padding:14px 24px;
+background:#245ee8;color:#fff!important;font-weight:750;border-radius:13px;text-decoration:none;overflow-wrap:anywhere}
+
 .cn-added-section,.cn-added-card{display:grid;gap:10px;margin:12px 0;padding:24px;border:1px solid #dae3ef;
 border-radius:20px;background:white;color:#1d2c46;overflow-wrap:anywhere;text-align:left;text-decoration:none}
 .cn-added-section>*{margin:0}.cn-added-card{align-content:center;margin:0}
 .cn-added-card small,.cn-added-section p{color:#526581;font-size:15px;line-height:1.7}
 """
+PUBLIC_PATHS = {"/" + slug for slug in BUILTINS.values()}
 SKIP = {"style", "script", "svg", "noscript", "template", "iframe", "source", "link"}
 
 
-def render(html, page, patch, editing=False):
+def _align(tag, align, width, offset=None):
+    rules = {"text-align": align}
+    if tag.name in ("img", "button", "a", "figure"):
+        rules["margin-left"] = "0" if align == "left" else "auto"
+        rules["margin-right"] = "0" if align == "right" else "auto"
+        rules["justify-self"] = {"left": "start", "center": "center", "right": "end"}[align]
+        if tag.name == "img":
+            rules.update(display="block", width=f"{width or 70}%", height="auto")
+            rules["max-width"] = "100%"
+        elif tag.name in ("a", "button"):
+            rules.update(display="flex", width="fit-content")
+        if offset is not None:
+            rules["margin-left"] = f"{offset:.3f}%"
+            rules["margin-right"] = "auto"
+            rules["max-width"] = f"{100-offset:.3f}%"
+            rules["justify-self"] = "start"
+    original = tag.get("style", "").rstrip(";")
+    tag["style"] = ";".join(filter(None, [original] + [f"{k}:{v} !important" for k, v in rules.items()]))
+
+
+def _block(tag):
+    if tag.name == "img":
+        return tag.find_parent("a") or tag.find_parent("picture") or tag
+    return tag
+
+
+def _arrange(doc, group, positions, domains, deleted):
+    nodes = []
+    scope = None
+    for key in group.items:
+        tag = positions.get(key)
+        if key in deleted or tag is None or not tag.parent:
+            continue
+        tag = _block(tag)
+        if (tag.name in ("table", "nav", "ul") or tag.find_parent(["a","button","table","form","ul","ol"])
+                or tag.parent.name not in ("header","main","section","article","div","nav","footer","aside","figure")
+                or tag.find("form") or tag.find(attrs={"data-modal-target":"contact-menu"})
+                or (scope and domains[key] != scope)):
+            return
+        scope = domains[key]
+        if any(node is tag or any(p is tag for p in node.parents) or
+               any(p is node for p in tag.parents) for node in nodes):
+            return
+        nodes.append(tag)
+    if len(nodes) < 2:
+        return
+    align = {"left":"flex-start", "center":"center", "right":"flex-end"}[group.align]
+    group_class = "cn-arrangement" + (" cn-stack" if group.direction == "column" else "")
+    container = doc.new_tag("div", attrs={"class": group_class,
+        "style": f"--cn-gap:{group.gap}px;--cn-align:{align};--cn-text:{group.align}"})
+    nodes[0].insert_before(container)
+    for node in nodes:
+        container.append(node.extract())
+
+
+def _move(item, target, after):
+    item, target = _block(item), _block(target)
+    if (item is target or any(t is item for t in target.parents)
+            or any(t is target for t in item.parents) or not target.parent
+            or target.parent.name not in ("main","section","article","div","header","footer","nav","aside","figure")
+            or target.find_parent(["form", "a", "button","table","ul","ol"])
+            or item.find("form") or item.find(attrs={"data-modal-target": "contact-menu"})):
+        return
+    if after:
+        target.insert_after(item)
+    else:
+        target.insert_before(item)
+
+
+def render(html, page, patch, editing=False, paths=None):
     """Assign keys before inserting and moving items. Each popup has its own namespace."""
     fragment = page == "staff_forensics_links"
     if fragment:
@@ -184,6 +328,9 @@ def render(html, page, patch, editing=False):
     doc = BeautifulSoup(html, "html.parser")
     fields = {}
     deleted = set(patch.deleted)
+    positions = {}
+    domains = {}
+    layout_needed = editing or patch.moves or patch.align or patch.widths or patch.arrangements
 
     def field(tag, key, attr, original):
         name = key + "." + attr
@@ -192,7 +339,7 @@ def render(html, page, patch, editing=False):
             fields[name] = original
         return patch.values.get(name, original)
 
-    def visit(tag, key, new=False):
+    def visit(tag, key, new=False, scope="page", in_main=False):
         if page == "store_materials" and tag.name != "[document]" and not tag.has_attr("data-material-label"):
             for child in tag.find_all(True, recursive=False):
                 if child.name not in SKIP:
@@ -206,17 +353,26 @@ def render(html, page, patch, editing=False):
                 tag.get("property") in ("og:title", "og:description", "og:site_name")):
             tag["content"] = field(tag, key, "content", tag.get("content", ""))
         href = tag.get("href", "")
-        if tag.name == "a" and (new or (not fragment and
-                href.startswith(("https://", "mailto:", "tel:")) and not tag.find("img")
-                and not tag.find_parent(attrs={"data-modal-panel": re.compile(r"^staff-")}))):
-            value = field(tag, key, "href", href)
-            if value:
-                tag["href"] = value
-            else:
-                tag.attrs.pop("href", None)
+        modal = tag.get("data-modal-target") or tag.get("data-recruit-modal-target")
+        if tag.name in ("a", "button") and (new or (not fragment and not tag.find_parent(
+                attrs={"data-modal-panel": re.compile(r"^(staff|partner|catalog|ledger|contact|site-notice)")})
+                and ((href.startswith(("https://", "mailto:", "tel:")) and not tag.find("img"))
+                     or href.split("#")[0] in PUBLIC_PATHS
+                     or (modal and not modal.startswith(("staff", "contact", "partner", "catalog", "ledger"))
+                         and "back-mini" not in tag.get("class", []))))):
+            original = ("#" + modal) if modal else href
+            value = field(tag, key, "href", original)
+            if value != original:
+                tag.name = "a"
+                for attr in ("data-modal-target", "data-recruit-modal-target", "type", "target"):
+                    tag.attrs.pop(attr, None)
+                if value:
+                    tag["href"] = value
+                else:
+                    tag.attrs.pop("href", None)
         if tag.name == "img":
             src = field(tag, key, "image", tag.get("src", ""))
-            if key + ".image" in patch.values:
+            if new or key + ".image" in patch.values:
                 if src:
                     tag["src"] = src
                     tag.attrs.pop("srcset", None)
@@ -247,6 +403,20 @@ def render(html, page, patch, editing=False):
                 if "\n" in value:
                     tag["style"] = tag.get("style", "") + ";white-space:pre-line"
         kind = _group(tag)
+        if layout_needed:
+            scope = tag.get("data-modal-panel") or tag.get("data-recruit-modal-panel") or scope
+            in_main = in_main or kind == "section"
+            if in_main and not scope.startswith(("staff", "catalog", "partner", "ledger", "contact-admin")):
+                # Only content blocks can be repositioned. Never move form fields, modals or scripts.
+                if tag.name in ("p","img","h1","h2","h3","h4","article","section","nav","a","button","figure","ul","table") and (
+                        tag.name != "section" or kind != "section") and not tag.find_parent(["form", "button", "table"]):
+                    positions[key] = tag
+                    domains[key] = scope
+                    if editing:
+                        tag["data-pos"] = key
+                    if (key in patch.align or key in patch.widths) and (
+                            tag.name != "img" or patch.values.get(key + ".image", tag.get("src"))):
+                        _align(tag, patch.align.get(key, "center"), patch.widths.get(key), patch.offsets.get(key))
         if kind and editing:
             tag["data-group"] = key
             tag["data-kind"] = kind
@@ -268,16 +438,16 @@ def render(html, page, patch, editing=False):
             if kind and (kind != "section" or child.name in ("section", "article") or
                          "price-grid-two" in child.get("class", [])):
                 members[ident] = child
-            visit(child, ident)
+            visit(child, ident, scope=scope, in_main=in_main)
         if not kind:
             return
         for ident in patch.added.get(key, []):
             if ident in members:
                 continue
-            node = _new_item(doc, tag, kind)
+            node = _new_item(doc, tag, kind, patch.types.get(ident))
             tag.append(node)
             members[ident] = node
-            visit(node, ident, new=True)
+            visit(node, ident, new=True, scope=scope, in_main=in_main)
         if key in patch.order:
             # Exchange only the member slots, keeping any fixed controls in place.
             slots = []
@@ -291,6 +461,7 @@ def render(html, page, patch, editing=False):
         for ident, node in members.items():
             if editing:
                 node["data-item"] = ident
+                node["data-owner-group"] = key
             if ident in deleted:
                 if editing:
                     node["data-removed"] = ""
@@ -300,15 +471,65 @@ def render(html, page, patch, editing=False):
                     node.decompose()
 
     visit(doc, _key(page))
-    if doc.head and patch.added:
+    for move in patch.moves:
+        item, target = positions.get(move.item), positions.get(move.target)
+        if (item is None or target is None or not item.parent or not target.parent or
+                domains[move.item] != domains[move.target]):
+            continue
+        _move(item, target, move.after)
+    for group in patch.arrangements:
+        _arrange(doc, group, positions, domains, deleted)
+    if doc.head and (patch.added or patch.arrangements):
         style = doc.new_tag("style")
         style.string = EXTRA_CSS
         doc.head.append(style)
+    if paths:
+        for link in doc.select("a[href]"):
+            base, sep, fragment_id = link["href"].partition("#")
+            if base in paths:
+                link["href"] = paths[base] + sep + fragment_id
+        for link in doc.select('link[rel=canonical],meta[property="og:url"]'):
+            attr = "href" if link.name == "link" else "content"
+            url = urlsplit(link.get(attr, ""))
+            if url.path in paths:
+                link[attr] = url._replace(path=paths[url.path]).geturl()
     if not editing:
         return doc.body.div.decode_contents() if fragment else str(doc)
     for unsafe in doc.select("script, iframe, object, embed, link[rel=preload], link[rel=preconnect]"):
         unsafe.decompose()
     return {"html": str(doc), "fields": fields}
+
+
+def read_pages():
+    with database.connect() as db:
+        return db.execute("SELECT pages FROM codenote_homepage WHERE id=1").fetchone()["pages"]
+
+
+def routes(pages):
+    result = {}
+    for key, data in pages.items():
+        if key not in BUILTINS and not custom_page(key):
+            continue
+        canonical = data.get("slug") or BUILTINS.get(key)
+        if not canonical:
+            continue
+        for path in [BUILTINS.get(key), *data.get("aliases", [])]:
+            if path and path != canonical:
+                result["/" + path] = "/" + canonical
+    return result
+
+
+def page_response(request, page, html):
+    pages = getattr(request.state, "site_pages", None)
+    if pages is None:
+        pages = read_pages()
+    paths = routes(pages)
+    if request.url.path in paths:
+        return RedirectResponse(request.url.replace(path=paths[request.url.path]), status_code=307,
+                                headers={"Cache-Control": "no-store"})
+    if page in pages or paths:
+        html = render(html, page, Patch.model_validate(pages.get(page, {})), paths=paths)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
 
 
 def public_html(page, html):
@@ -356,7 +577,7 @@ def install(app, templates, guard, views):
     @router.get("/admin/homepage")
     def editor(request: Request):
         return templates.TemplateResponse(request=request, name="homepage_editor.html",
-                                          context={"pages": PAGES}, headers=PRIVATE)
+                                          context={"pages": PAGES, "builtins": BUILTINS, "reserved": sorted(RESERVED)}, headers=PRIVATE)
 
     @router.get("/api/homepage")
     def content(response: Response):
@@ -374,6 +595,8 @@ def install(app, templates, guard, views):
             html = templates.get_template("store_materials.html").render(
                 request=request, title="매장 자료", items=[{"name":"폴더 예시", "url":"#", "folder":True},
                 {"name":"파일 예시", "url":"#", "folder":False}], crumbs=[], zip_url="#", preview=True)
+        elif custom_page(page) and patch.name and patch.slug:
+            html = templates.get_template("homepage_custom.html").render(request=request, title=patch.name)
         elif page in views:
             request.state.homepage_preview = True
             html = views[page](request).body.decode()
@@ -412,3 +635,20 @@ def install(app, templates, guard, views):
             raise HTTPException(404)
         return Response(bytes(item["content"]), media_type=item["mime"],
                         headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+    # Registered after the fixed routes. Never dispatch privileged or gated views by slug.
+    @app.get("/{homepage_slug}", include_in_schema=False)
+    def published(homepage_slug: str, request: Request):
+        if not re.fullmatch(r"[a-z0-9-]{1,64}", homepage_slug) or homepage_slug in RESERVED:
+            raise HTTPException(404)
+        pages = read_pages()
+        request.state.site_pages = pages
+        for key, data in pages.items():
+            if homepage_slug != data.get("slug") and homepage_slug not in data.get("aliases", []):
+                continue
+            if key in BUILTINS:
+                return views[key](request)
+            if custom_page(key):
+                html = templates.get_template("homepage_custom.html").render(request=request, title=data["name"])
+                return page_response(request, key, html)
+        raise HTTPException(404)

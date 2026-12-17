@@ -195,9 +195,9 @@ templates = Jinja2Templates(directory="templates")
 
 def _content_page(*, request, name, context):
     html = templates.get_template(name).render(**context)
-    if not getattr(request.state, "homepage_preview", False):
-        html = homepage.public_html(name.removesuffix(".html"), html)
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+    if getattr(request.state, "homepage_preview", False):
+        return HTMLResponse(html)
+    return homepage.page_response(request, name.removesuffix(".html"), html)
 
 
 def _require_homepage_admin(request: Request):
@@ -229,19 +229,10 @@ def robots_txt():
 # 검색엔진 사이트맵
 @app.get("/sitemap.xml", include_in_schema=False)
 def sitemap_xml():
-    public_paths = (
-        "/",
-        "/biketaja",
-        "/cat-study",
-        "/pocket-blackbox",
-        "/appblock",
-        "/recording",
-        "/attendance",
-        "/local-kiosk",
-        "/kiosk-system",
-        "/memo-print",
-        "/ble-call-system",
-    )
+    pages = homepage.read_pages()
+    public_paths = ["/"] + ["/" + (pages.get(key, {}).get("slug") or slug)
+                            for key, slug in homepage.BUILTINS.items()]
+    public_paths.extend("/" + data["slug"] for key, data in pages.items() if homepage.custom_page(key))
     urls = "".join(
         f"  <url><loc>{SITE_URL}{path}</loc></url>\n"
         for path in public_paths
@@ -669,14 +660,6 @@ def recruit(request: Request):
     return response
 
 
-homepage.install(app, templates, _require_homepage_admin, {
-    "index": home, "recruit": recruit, "biketaja": biketaja, "cat_study": cat_study,
-    "pocket_blackbox": pocket_blackbox, "appblock": appblock, "recording": recording,
-    "attendance": attendance, "local_kiosk": local_kiosk, "kiosk_system": kiosk_system,
-    "memo_print": memo_print, "ble_call_system": ble_call_system,
-})
-
-
 # Google Search Console 인증 파일
 @app.get("/googleb2d5fb5c086ced8d.html")
 def google_verify():
@@ -687,3 +670,10 @@ def google_verify():
 def health():
     return "ok"
 
+
+homepage.install(app, templates, _require_homepage_admin, {
+    "index": home, "recruit": recruit, "biketaja": biketaja, "cat_study": cat_study,
+    "pocket_blackbox": pocket_blackbox, "appblock": appblock, "recording": recording,
+    "attendance": attendance, "local_kiosk": local_kiosk, "kiosk_system": kiosk_system,
+    "memo_print": memo_print, "ble_call_system": ble_call_system,
+})

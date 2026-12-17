@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · CodeNote</title>
+  <link rel="stylesheet" href="/static/style.css?v=9">
+  <style>
+    body{margin:0;background:#f4f7fc;color:#192941;word-break:keep-all;overflow-wrap:anywhere}
+    .site-shell{max-width:1080px;margin:auto;padding:clamp(14px,4vw,52px)}
+    .site-shell nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+    .site-shell nav a{color:#245ee8;font-weight:800;text-decoration:none}
+    main{padding:clamp(20px,5vw,56px);border:1px solid #dfe6f0;background:white;border-radius:24px;box-shadow:0 12px 45px #16346109}
+    h1{font-size:clamp(26px,4vw,45px);margin:0 0 22px;letter-spacing:-.04em}
+    p{line-height:1.75;color:#4d5b72}
+  </style>
+</head>
+<body>
+  <div class="site-shell">
+    <nav><a href="/">CodeNote</a><a href="/">메인 화면으로 →</a></nav>
+    <main id="custom-content"><h1>{{ title }}</h1></main>
+  </div>
+</body>
+</html>

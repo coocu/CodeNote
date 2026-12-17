@@ -4,22 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>홈페이지 수정 · 코드노트 관리자</title>
-  <link rel="stylesheet" href="/static/homepage-editor.css?v=1">
-  <script src="/static/homepage-editor.js?v=1" defer></script>
+  <link rel="stylesheet" href="/static/homepage-editor.css?v=2">
+  <script type="application/json" id="routes">{{ {"builtins": builtins, "reserved": reserved}|tojson }}</script>
+  <script src="/static/homepage-editor.js?v=2" defer></script>
 </head>
 <body>
   <header>
-    <div class="identity"><span class="logo">CN</span><div><small>코드노트 관리자</small><h1>홈페이지 수정</h1></div></div>
-    <div class="tools">
-      <span id="state" role="status">불러오는 중</span>
-      <button id="undo" title="최근 변경 취소" disabled>↶ 실행 취소</button>
-      <button id="preview" aria-pressed="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12a11 11 0 0 1 20 0 11 11 0 0 1-20 0Z"/><circle cx="12" cy="12" r="3"/></svg><span>미리보기</span></button>
-      <button class="primary" id="save" disabled>변경사항 저장</button>
-      <a class="close" href="/" aria-label="홈페이지로 돌아가기" title="홈페이지로 돌아가기">×</a>
-    </div>
-  </header>
-  <nav>
-    <button id="back" aria-label="이전 화면" disabled>←</button>
+    <button id="home" aria-label="메인 화면" title="메인 화면">CN</button>
+    <h1>홈페이지 수정</h1>
+    <button id="back" aria-label="이전 화면" title="이전 화면" disabled>←</button>
     <select id="screen" aria-label="편집할 화면">
       <option value="index">메인 화면</option>
       <optgroup label="서비스">
@@ -80,21 +73,47 @@
         <option value="index/partner-home">협력사 파일</option>
       </optgroup>
     </select>
-    <div id="trail"></div>
-    <div id="tabs"></div>
-  </nav>
+    <span id="state" role="status">불러오는 중</span>
+    <button id="add" disabled>＋ 추가</button>
+    <button id="arrange" aria-pressed="false" disabled>정렬</button>
+    <button id="manage" disabled>관리</button>
+    <button id="undo" title="최근 변경 취소" aria-label="실행 취소" disabled>↶ <span>실행 취소</span></button>
+    <button class="primary" id="save" disabled>변경사항 저장</button>
+    <a class="close" href="/" aria-label="편집 종료" title="편집 종료">×</a>
+  </header>
   <main>
-    <div class="canvas">
-      <iframe id="site" title="홈페이지 미리보기" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+    <iframe id="site" title="홈페이지 직접 편집" sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>
+    <div id="guides" hidden aria-hidden="true">
+      <div id="guide-box"></div><div id="guide-x"></div><div id="guide-y"></div>
+      <div id="matches"></div><span id="guide-label"></span>
     </div>
-    <aside>
-      <div class="heading">
-        <div class="line"><h2 id="title">메인 화면</h2><span id="count"></span></div>
-        <input type="search" id="search" placeholder="이 화면에서 문구 찾기" aria-label="문구 찾기">
-      </div>
-      <div id="fields"></div>
-    </aside>
   </main>
-  <div id="message" role="alert" hidden></div>
+  <div id="align-tools" hidden>
+    <strong id="selection-count">정렬할 항목을 선택하세요</strong>
+    <select id="direction" aria-label="정렬 방향"><option value="row">가로 균등</option><option value="column">세로 정렬</option></select>
+    <select id="alignment" aria-label="세로 정렬 기준" hidden><option value="left">왼쪽</option><option value="center" selected>가운데</option><option value="right">오른쪽</option></select>
+    <label>간격 <input type="number" id="gap" min="0" max="96" value="16" aria-label="항목 간격"> px</label>
+    <button id="ungroup" hidden>묶음 풀기</button><button id="align-apply" class="primary" disabled>적용</button>
+    <button id="align-end" class="close" aria-label="정렬 종료">×</button>
+  </div>
+  <button id="pencil" hidden title="버튼 문구 수정" aria-label="버튼 문구 수정">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-10 4 4"/></svg>
+  </button>
+  <div id="editor" hidden role="group" aria-label="선택한 항목 수정"></div>
+  <dialog id="manager" aria-labelledby="manager-title">
+    <div class="line">
+      <h2 id="manager-title">항목 관리</h2>
+      <button id="dismiss" class="close" aria-label="닫기">×</button>
+    </div>
+    <div class="tabs">
+      <button id="insert">추가</button>
+      <button id="pageSettings">페이지 · 주소</button>
+      <button id="structure">항목 관리</button>
+      <button id="find">문구 찾기</button>
+    </div>
+    <input type="search" id="search" placeholder="이 화면에서 문구 찾기" aria-label="문구 찾기" hidden>
+    <div id="items"></div>
+  </dialog>
+  <div id="message" role="status" hidden></div>
 </body>
 </html>
