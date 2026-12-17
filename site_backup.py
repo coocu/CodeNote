@@ -16,17 +16,19 @@ from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 
 import database
+import homepage
 from key_catalog import Product
 from staff_sessions import CATALOG_SESSION_COOKIE, require_catalog
 
 router = APIRouter(prefix="/api/key-catalog", dependencies=[Depends(require_catalog)])
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 KST = timezone(timedelta(hours=9))
-FORMAT = "codenote-postgresql-v1"
+LEGACY_FORMAT = "codenote-postgresql-v1"
+FORMAT = "codenote-postgresql-v2"
 BLOCK = 1024 * 1024
 MAX_ARCHIVE = 16 * 1024 ** 3
 # Fixed, dependency-ordered list. Names in an uploaded ZIP never become SQL identifiers.
-TABLES = {
+LEGACY_TABLES = {
     "codenote_site_state": "id enabled notice_enabled notice_content ledger_key_salt",
     "codenote_key_catalog": "id product revision",
     "codenote_partner_files": "id filename size_bytes uploaded_at",
@@ -36,6 +38,11 @@ TABLES = {
     "codenote_ledger_safebox": "month_start net_deposit",
     "codenote_ledger_devices": "id platform token environment proof session_id",
     "codenote_ledger_notifications": "event_id device_id month operation attempts due_at",
+}
+TABLES = {
+    **LEGACY_TABLES,
+    "codenote_homepage": "id revision pages",
+    "codenote_homepage_images": "id mime content",
 }
 
 
@@ -118,23 +125,26 @@ def _invalid():
 
 def inspect_zip(source):
     with ZipFile(source) as archive:
-        expected = {"manifest.json", *map(_member, TABLES)}
         entries = archive.infolist()
-        if len(entries) != len(expected) or set(archive.namelist()) != expected:
+        if len(entries) not in (len(TABLES) + 1, len(LEGACY_TABLES) + 1):
             _invalid()
         if any(i.flag_bits & 1 or i.compress_type != ZIP_DEFLATED for i in entries):
             _invalid()
         if archive.getinfo("manifest.json").file_size > 65536 or sum(i.file_size for i in entries) > MAX_ARCHIVE + 65536:
             _invalid()
         data = json.loads(archive.read("manifest.json"))
-        if not isinstance(data, dict) or data.get("format") != FORMAT:
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, LEGACY_FORMAT):
+            _invalid()
+        schema = TABLES if data["format"] == FORMAT else LEGACY_TABLES
+        expected = {"manifest.json", *map(_member, schema)}
+        if len(entries) != len(expected) or set(archive.namelist()) != expected:
             _invalid()
         created = datetime.fromisoformat(data["created"]).astimezone(KST)
         if type(data["nextId"]) is not int or not 1 <= data["nextId"] <= 2147483647:
             _invalid()
-        if not isinstance(data["tables"], dict) or set(data["tables"]) != set(TABLES):
+        if not isinstance(data["tables"], dict) or set(data["tables"]) != set(schema):
             _invalid()
-        for table, columns in TABLES.items():
+        for table, columns in schema.items():
             info = data["tables"][table]
             if info["columns"] != columns or type(info["rows"]) is not int or info["rows"] < 0:
                 _invalid()
@@ -145,6 +155,8 @@ def inspect_zip(source):
             if digest.hexdigest() != info["sha256"]:
                 _invalid()
         if data["tables"]["codenote_site_state"]["rows"] != 1:
+            _invalid()
+        if schema is TABLES and data["tables"]["codenote_homepage"]["rows"] != 1:
             _invalid()
         return {"created": created.strftime("%Y-%m-%d %H:%M:%S"), "nextId": data["nextId"],
                 "counts": {name: info["rows"] for name, info in data["tables"].items()}}
@@ -169,11 +181,13 @@ def restore_zip(source, preview):
         db.execute("SET LOCAL lock_timeout = '10s'")
         db.execute("SELECT pg_advisory_xact_lock(680549132)")
         _check_schema(db)
-        tables = sql.SQL(", ").join(map(sql.Identifier, TABLES))
+        # Older backups have no homepage records. Keep both current tables intact.
+        schema = TABLES if "codenote_homepage" in preview["counts"] else LEGACY_TABLES
+        tables = sql.SQL(", ").join(map(sql.Identifier, schema))
         db.execute(sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(tables))
         next_id = max(_next_id(db), preview["nextId"])
         db.execute(sql.SQL("TRUNCATE TABLE {}").format(tables))
-        for table in TABLES:
+        for table in schema:
             with archive.open(_member(table)) as src, db.cursor() as cursor:
                 with cursor.copy(_copy_command(table, False)) as target:
                     for chunk in iter(lambda: src.read(BLOCK), b""):
@@ -181,6 +195,8 @@ def restore_zip(source, preview):
             if _count(db, table) != preview["counts"][table]:
                 _invalid()
         _validate_data(db)
+        if schema is TABLES:
+            homepage.validate_restore(db)
         next_id = max(_next_id(db), next_id)
         db.execute(sql.SQL("ALTER TABLE codenote_key_catalog ALTER COLUMN id RESTART WITH {}")
                    .format(sql.Literal(next_id)))

@@ -193,7 +193,10 @@
     .recruit-closed-box .admin-popup-button{min-width:160px}
 
     .admin-menu-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:680px;margin:0 auto}
-    .admin-menu-grid.with-ledger-keys{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .admin-menu-grid.with-ledger-keys{grid-template-columns:repeat(4,minmax(0,1fr));max-width:880px}
+    #homepage-edit-menu{color:#fff;background:#2563eb;border-color:#2563eb}
+    #homepage-edit-menu[hidden],#ledger-key-menu[hidden]{display:none!important}
+    @media(max-width:720px){.admin-menu-grid.with-ledger-keys{grid-template-columns:repeat(2,minmax(0,1fr))}}
     .ledger-key-list{display:grid;gap:8px;margin:12px 0;padding:0;list-style:none}
     .ledger-key-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;overflow-wrap:anywhere}
     #ledger-key-form label{display:block;margin-bottom:10px}
@@ -542,7 +545,7 @@
       </div>
       <p class="price-summary">기기 상태, 암호화 여부, 데이터 손상 범위에 따라 실제 비용이 달라질 수 있으며, 상태 확인 후 최종 비용을 안내합니다.</p>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="phone-working">
         <div class="price-section-title"><h3>휴대폰 데이터 복구 · 정상 휴대폰</h3><span>VAT 별도</span></div>
         <div class="price-table-wrap">
           <table class="price-table compact smartphone-price-table">
@@ -566,7 +569,7 @@
         </div>
       </section>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="phone-damaged">
         <div class="price-section-title"><h3>휴대폰 데이터 복구 · 고장 휴대폰</h3><span>VAT 별도</span></div>
         <div class="price-table-wrap">
           <table class="price-table compact">
@@ -580,7 +583,7 @@
         </div>
       </section>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="mobile-analysis">
         <div class="price-section-title"><h3>디지털 포렌식</h3><span>VAT 별도</span></div>
         <div class="price-table-wrap">
           <table class="price-table compact smartphone-price-table">
@@ -611,7 +614,7 @@
       </div>
       <p class="price-summary">논리 손상과 물리 손상 여부, 운영체제 및 저장매체의 실제 상태에 따라 최종 비용이 달라질 수 있습니다.</p>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="hdd-logical">
         <div class="price-section-title"><h3>2.5″ / 3.5″ 하드디스크 · 논리 복구</h3><span>VAT 별도</span></div>
         <div class="price-table-wrap">
           <table class="price-table">
@@ -640,7 +643,7 @@
         </ul>
       </section>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="hdd-physical">
         <div class="price-section-title"><h3>2.5″ / 3.5″ 하드디스크 · 물리 복구</h3><span>VAT 별도</span></div>
         <p class="price-alert">물리 증상에서 커버가 개봉되었거나 다른 업체의 복구가 실패한 경우, 복구비용 정상가의 50%가 할증되고 작업비 50,000원이 청구될 수 있습니다.</p>
         <div class="price-grid-two">
@@ -690,7 +693,7 @@
         </ul>
       </section>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="ssd">
         <div class="price-section-title"><h3>SSD 복구</h3><span>VAT 별도</span></div>
         <div class="price-grid-two">
           <div class="price-subcard">
@@ -728,7 +731,7 @@
         </div>
       </section>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="usb">
         <div class="price-section-title"><h3>USB / 메모리 복구</h3><span>VAT 별도</span></div>
         <p>디지털 카메라, 이동식 디스크 등 다양한 저장장치에서 발생한 소프트웨어·하드웨어 데이터 문제를 대상으로 합니다.</p>
         <div class="price-table-wrap">
@@ -764,7 +767,7 @@
       </div>
       <p class="price-summary">RAID 구성, 디스크 손상 범위 및 장비 상태에 따라 실제 작업 범위와 최종 견적이 달라질 수 있습니다.</p>
 
-      <section class="price-section">
+      <section class="price-section" data-content-key="nas">
         <div class="price-section-title"><h3>NAS / SERVER 복구</h3><span>VAT 별도</span></div>
         <div class="price-table-wrap">
           <table class="price-table">
@@ -827,6 +830,10 @@
             <button class="admin-popup-button" type="button" data-modal-target="contact-menu">뒤로</button>
             <button class="admin-popup-button primary" type="submit">인증확인</button>
           </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">인증불가</span>
+          </div>
         </form>
       </div>
     </section>
@@ -888,6 +895,12 @@
             <button class="admin-popup-button" type="button" data-modal-target="contact-menu">뒤로</button>
             <button class="admin-popup-button primary" type="submit">확인</button>
           </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">가계부에 등록된 활성 인증키를 확인해 주세요.</span>
+            <span data-feedback="missing">인증키를 입력해주세요.</span>
+            <span data-feedback="offline">인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.</span>
+          </div>
         </form>
       </div>
     </section>
@@ -910,6 +923,12 @@
             <button class="admin-popup-button" type="button" data-modal-target="contact-menu">뒤로</button>
             <button class="admin-popup-button primary" id="recruit-admin-confirm" type="submit">확인</button>
           </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">유효한 관리자 인증키가 아닙니다.</span>
+            <span data-feedback="missing">인증키를 입력해주세요.</span>
+            <span data-feedback="offline">인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.</span>
+          </div>
         </form>
       </div>
     </section>
@@ -926,6 +945,7 @@
         <button class="admin-menu-button" type="button" data-modal-target="contact-admin-notice">공지</button>
         <button class="admin-menu-button" type="button" data-modal-target="contact-admin-recruit">인재채용</button>
         <button class="admin-menu-button" id="ledger-key-menu" type="button" data-modal-target="contact-admin-ledger-keys" hidden>가계부 승인키</button>
+        <button class="admin-menu-button" id="homepage-edit-menu" type="button" hidden>홈페이지 수정</button>
       </div>
     </section>
 
@@ -1014,6 +1034,10 @@
           <div class="admin-popup-actions">
             <button class="admin-popup-button" type="button" data-modal-target="staff-select">뒤로</button>
             <button class="admin-popup-button primary" id="{{ area }}-auth-confirm" type="submit">인증확인</button>
+          </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">인증불가</span>
           </div>
         </form>
       </div>
@@ -1121,6 +1145,10 @@
             <button class="admin-popup-button" type="button" data-modal-target="staff-resources">뒤로</button>
             <button class="admin-popup-button primary" id="staff-forensics-auth-confirm" type="submit">확인</button>
           </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">인증불가</span>
+          </div>
         </form>
       </div>
     </section>
@@ -1140,6 +1168,10 @@
           <div class="admin-popup-actions">
             <button class="admin-popup-button" type="button" data-modal-target="staff-forensics-resources">취소</button>
             <button class="admin-popup-button primary" id="staff-codenote-auth-confirm" type="submit">확인</button>
+          </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">인증불가</span>
           </div>
         </form>
       </div>
@@ -1185,7 +1217,7 @@
 </div>
 
 <script src="/static/partner-files.js?v=3" defer></script>
-<script src="/static/key-catalog.js?v=4" defer></script>
+<script src="/static/key-catalog.js?v=5" defer></script>
 <script>
 (function () {
   const modal = document.getElementById('home-modal');
@@ -1198,6 +1230,8 @@
   const adminKeyInput = document.getElementById('recruit-admin-key');
   const adminAuthError = document.getElementById('recruit-admin-auth-error');
   const adminConfirm = document.getElementById('recruit-admin-confirm');
+  const homepageEditMenu = document.getElementById('homepage-edit-menu');
+  homepageEditMenu.addEventListener('click', () => window.location.assign('/admin/homepage'));
   const ledgerKeyMenu = document.getElementById('ledger-key-menu');
   const ledgerKeyForm = document.getElementById('ledger-key-form');
   const ledgerKeyList = document.getElementById('ledger-key-list');
@@ -1261,7 +1295,7 @@
     dialog.scrollTop = 0;
 
     if (target === 'contact-admin-auth') {
-      ledgerKeyMenu.hidden = true;
+      homepageEditMenu.hidden = ledgerKeyMenu.hidden = true;
       ledgerKeyMenu.parentElement.classList.remove('with-ledger-keys');
       adminAuthError.hidden = true;
       adminAuthError.textContent = '';
@@ -1376,6 +1410,10 @@
     openModal('staff-auth');
   }
 
+  function feedback(form, name) {
+    return form.querySelector('[data-feedback="' + name + '"]').textContent;
+  }
+
   function bindStaffLogin(staffAuthForm, endpoint, onSuccess) {
     const isLedger = staffAuthForm.id === 'ledger-auth-form';
     const staffAuthKey = staffAuthForm.querySelector('input[type="password"]');
@@ -1389,14 +1427,14 @@
       staffAuthError.hidden = true;
       staffAuthError.textContent = '';
       if (!code) {
-        staffAuthError.textContent = isLedger ? '인증키를 입력해주세요.' : '인증불가';
+        staffAuthError.textContent = feedback(staffAuthForm, isLedger ? 'missing' : 'denied');
         staffAuthError.hidden = false;
         staffAuthKey.focus();
         return;
       }
 
       staffAuthConfirm.disabled = true;
-      staffAuthConfirm.textContent = '확인 중...';
+      staffAuthConfirm.textContent = feedback(staffAuthForm, 'pending');
       try {
         const response = await fetch(endpoint, {
           method: 'POST',
@@ -1404,9 +1442,8 @@
           body: JSON.stringify({code})
         });
         if (!response.ok) {
-          staffAuthError.textContent = !isLedger ? '인증불가' : response.status >= 500
-            ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.'
-            : '가계부에 등록된 활성 인증키를 확인해 주세요.';
+          staffAuthError.textContent = feedback(staffAuthForm,
+            isLedger && response.status >= 500 ? 'offline' : 'denied');
           staffAuthError.hidden = false;
           return;
         }
@@ -1415,7 +1452,7 @@
         staffAuthKey.value = '';
         if (!staffAuthForm.closest('[data-modal-panel]').hidden && modal.getAttribute('aria-hidden') === 'false') onSuccess(data);
       } catch (_) {
-        staffAuthError.textContent = isLedger ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.' : '인증불가';
+        staffAuthError.textContent = feedback(staffAuthForm, isLedger ? 'offline' : 'denied');
         staffAuthError.hidden = false;
       } finally {
         staffAuthConfirm.disabled = false;
@@ -1501,14 +1538,15 @@
       staffForensicsAuthError.hidden = true;
       staffForensicsAuthError.textContent = '';
       if (!code) {
-        staffForensicsAuthError.textContent = '인증불가';
+        staffForensicsAuthError.textContent = feedback(staffForensicsAuthForm, 'denied');
         staffForensicsAuthError.hidden = false;
         staffForensicsAuthKey.focus();
         return;
       }
 
       staffForensicsAuthConfirm.disabled = true;
-      staffForensicsAuthConfirm.textContent = '확인 중...';
+      const buttonLabel = staffForensicsAuthConfirm.textContent;
+      staffForensicsAuthConfirm.textContent = feedback(staffForensicsAuthForm, 'pending');
       try {
         const response = await fetch('/api/staff/forensics-auth', {
           method: 'POST',
@@ -1517,7 +1555,7 @@
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || data.status !== 'ok' || !data.links) {
-          staffForensicsAuthError.textContent = '인증불가';
+          staffForensicsAuthError.textContent = feedback(staffForensicsAuthForm, 'denied');
           staffForensicsAuthError.hidden = false;
           return;
         }
@@ -1526,11 +1564,11 @@
         staffForensicsLinks.innerHTML = data.links;
         openModal('staff-forensics-resources');
       } catch (_) {
-        staffForensicsAuthError.textContent = '인증불가';
+        staffForensicsAuthError.textContent = feedback(staffForensicsAuthForm, 'denied');
         staffForensicsAuthError.hidden = false;
       } finally {
         staffForensicsAuthConfirm.disabled = false;
-        staffForensicsAuthConfirm.textContent = '확인';
+        staffForensicsAuthConfirm.textContent = buttonLabel;
       }
     });
   }
@@ -1542,14 +1580,15 @@
       staffCodenoteAuthError.hidden = true;
       staffCodenoteAuthError.textContent = '';
       if (!code) {
-        staffCodenoteAuthError.textContent = '인증불가';
+        staffCodenoteAuthError.textContent = feedback(staffCodenoteAuthForm, 'denied');
         staffCodenoteAuthError.hidden = false;
         staffCodenoteAuthKey.focus();
         return;
       }
 
       staffCodenoteAuthConfirm.disabled = true;
-      staffCodenoteAuthConfirm.textContent = '확인 중...';
+      const buttonLabel = staffCodenoteAuthConfirm.textContent;
+      staffCodenoteAuthConfirm.textContent = feedback(staffCodenoteAuthForm, 'pending');
       try {
         const response = await fetch('/api/staff/codenote-download-auth', {
           method: 'POST',
@@ -1558,7 +1597,7 @@
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok || !data.downloadUrl) {
-          staffCodenoteAuthError.textContent = '인증불가';
+          staffCodenoteAuthError.textContent = feedback(staffCodenoteAuthForm, 'denied');
           staffCodenoteAuthError.hidden = false;
           return;
         }
@@ -1566,11 +1605,11 @@
         openModal('staff-forensics-resources');
         window.location.assign(data.downloadUrl);
       } catch (_) {
-        staffCodenoteAuthError.textContent = '인증불가';
+        staffCodenoteAuthError.textContent = feedback(staffCodenoteAuthForm, 'denied');
         staffCodenoteAuthError.hidden = false;
       } finally {
         staffCodenoteAuthConfirm.disabled = false;
-        staffCodenoteAuthConfirm.textContent = '확인';
+        staffCodenoteAuthConfirm.textContent = buttonLabel;
       }
     });
   }
@@ -1603,14 +1642,15 @@
       adminAuthError.hidden = true;
       adminAuthError.textContent = '';
       if (!code) {
-        adminAuthError.textContent = '인증키를 입력해주세요.';
+        adminAuthError.textContent = feedback(adminAuthForm, 'missing');
         adminAuthError.hidden = false;
         adminKeyInput.focus();
         return;
       }
 
       adminConfirm.disabled = true;
-      adminConfirm.textContent = '확인 중...';
+      const buttonLabel = adminConfirm.textContent;
+      adminConfirm.textContent = feedback(adminAuthForm, 'pending');
       try {
         const response = await fetch('/api/recruit/admin-auth', {
           method: 'POST',
@@ -1620,22 +1660,22 @@
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
           adminAuthError.textContent = response.status === 502
-            ? '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.'
-            : '유효한 관리자 인증키가 아닙니다.';
+            ? feedback(adminAuthForm, 'offline')
+            : feedback(adminAuthForm, 'denied');
           adminAuthError.hidden = false;
           return;
         }
         setAdminStatus(data.recruitEnabled === true);
         setNoticeStatus(data.noticeEnabled === true, data.noticeContent || '');
-        ledgerKeyMenu.hidden = data.canManageLedgerKeys !== true;
+        homepageEditMenu.hidden = ledgerKeyMenu.hidden = data.canManageLedgerKeys !== true;
         ledgerKeyMenu.parentElement.classList.toggle('with-ledger-keys', !ledgerKeyMenu.hidden);
         openModal('contact-admin-control');
       } catch (_) {
-        adminAuthError.textContent = '인증 서버에 연결할 수 없습니다. 잠시 후 다시 확인해주세요.';
+        adminAuthError.textContent = feedback(adminAuthForm, 'offline');
         adminAuthError.hidden = false;
       } finally {
         adminConfirm.disabled = false;
-        adminConfirm.textContent = '확인';
+        adminConfirm.textContent = buttonLabel;
       }
     });
   }

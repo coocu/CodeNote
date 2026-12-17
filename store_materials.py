@@ -5,6 +5,8 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import homepage
+
 from fastapi import HTTPException
 from fastapi.responses import FileResponse, Response
 from fastapi.templating import Jinja2Templates
@@ -90,6 +92,6 @@ def browse(request, path, archive):
     items.sort(key=lambda item: (not item["folder"], item["name"].casefold()))
     crumbs = [("매장 자료", link(""))]
     crumbs.extend((part, link("/".join(parts[:i]))) for i, part in enumerate(parts, 1))
-    return templates.TemplateResponse(request=request, name="store_materials.html", headers=HEADERS,
-                                      context={"title": title, "items": items, "crumbs": crumbs,
-                                               "zip_url": link(path, True)})
+    html = templates.get_template("store_materials.html").render(
+        request=request, title=title, items=items, crumbs=crumbs, zip_url=link(path, True))
+    return Response(homepage.public_html("store_materials", html), media_type="text/html", headers=HEADERS)

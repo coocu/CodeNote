@@ -20,6 +20,7 @@ from psycopg import OperationalError
 from starlette.concurrency import run_in_threadpool
 
 import database
+import homepage
 import key_catalog
 import ledger_mobile
 import ledger_push
@@ -191,13 +192,25 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 
 templates = Jinja2Templates(directory="templates")
 
+
+def _content_page(*, request, name, context):
+    html = templates.get_template(name).render(**context)
+    if not getattr(request.state, "homepage_preview", False):
+        html = homepage.public_html(name.removesuffix(".html"), html)
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
+def _require_homepage_admin(request: Request):
+    _require_admin_session(request, ledger_keys=True)
+
+
 # 검색엔진 수집용 기본 URL
 SITE_URL = "https://codenote-5gc4.onrender.com"
 
 # 홈 (메인 페이지)
 @app.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="index.html",
         context={
@@ -245,7 +258,7 @@ def sitemap_xml():
 # 바이크타자 상세 페이지
 @app.get("/biketaja", response_class=HTMLResponse)
 def biketaja(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="biketaja.html",
         context={"request": request, "title": "바이크타자 | 라이딩 준비부터 기록까지 · CodeNote"}
@@ -255,7 +268,7 @@ def biketaja(request: Request):
 # 고양이와 공부 상세 페이지
 @app.get("/cat-study", response_class=HTMLResponse)
 def cat_study(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="cat_study.html",
         context={"request": request, "title": "고양이와 공부 | 게임과 공부를 둘 다 잡는 학습 게임 · CodeNote"}
@@ -265,7 +278,7 @@ def cat_study(request: Request):
 # 포켓 블랙박스 상세 페이지
 @app.get("/pocket-blackbox", response_class=HTMLResponse)
 def pocket_blackbox(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="pocket_blackbox.html",
         context={
@@ -276,7 +289,7 @@ def pocket_blackbox(request: Request):
 
 @app.get("/appblock", response_class=HTMLResponse)
 def appblock(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="appblock.html",
         context={"request": request, "title": "공신폰 앱(AppBlock) | CodeNote"}
@@ -286,7 +299,7 @@ def appblock(request: Request):
 # 예약 서비스 시스템 사용 안내
 @app.get("/recording", response_class=HTMLResponse)
 def recording(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="recording.html",
         context={
@@ -299,7 +312,7 @@ def recording(request: Request):
 # 학원 출석 관리 시스템
 @app.get("/attendance", response_class=HTMLResponse)
 def attendance(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="attendance.html",
         context={
@@ -315,7 +328,7 @@ def local_kiosk(request: Request):
     # GitHub의 실제 설명서 파일명은 macOS의 NFD 한글 표기입니다.
     manual_name = unicodedata.normalize("NFD", "CodeNote_키오스크_매니저앱_상세_사용설명서.pdf")
     manual_url = "https://github.com/coocu/CodeNote/blob/main/download/" + quote(manual_name) + "?raw=true"
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="local_kiosk.html",
         context={
@@ -329,7 +342,7 @@ def local_kiosk(request: Request):
 # 기업용 대기표 키오스크 시스템
 @app.get("/kiosk-system", response_class=HTMLResponse)
 def kiosk_system(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="kiosk_system.html",
         context={
@@ -341,7 +354,7 @@ def kiosk_system(request: Request):
 # 메모프린트
 @app.get("/memo-print", response_class=HTMLResponse)
 def memo_print(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="memo_print.html",
         context={
@@ -354,7 +367,7 @@ def memo_print(request: Request):
 # BLE 송수신 대기 시스템
 @app.get("/ble-call-system", response_class=HTMLResponse)
 def ble_call_system(request: Request):
-    return templates.TemplateResponse(
+    return _content_page(
         request=request,
         name="ble_call_system.html",
         context={
@@ -462,7 +475,8 @@ def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request, respons
     _require_forensics_key(req, request)
     response.headers["Cache-Control"] = "private, no-store"
     # Keep the download links out of the public home page.
-    return {"status": "ok", "links": templates.get_template("staff_forensics_links.html").render()}
+    return {"status": "ok", "links": homepage.public_html(
+        "staff_forensics_links", templates.get_template("staff_forensics_links.html").render())}
 
 
 @app.post("/api/staff/codenote-download-auth")
@@ -635,14 +649,14 @@ def recruit_one_time_access(request: Request):
 @app.get("/recruit", response_class=HTMLResponse)
 def recruit(request: Request):
     allowed_once = False
-    if not _current_recruit_enabled():
+    if not getattr(request.state, "homepage_preview", False) and not _current_recruit_enabled():
         allowed_once = _consume_once_token(request)
         if not allowed_once:
             response = RedirectResponse(url="/?recruit=closed", status_code=303)
             response.delete_cookie(RECRUIT_ONCE_COOKIE, path="/")
             return response
 
-    response = templates.TemplateResponse(
+    response = _content_page(
         request=request,
         name="recruit.html",
         context={
@@ -653,6 +667,14 @@ def recruit(request: Request):
     if allowed_once:
         response.delete_cookie(RECRUIT_ONCE_COOKIE, path="/")
     return response
+
+
+homepage.install(app, templates, _require_homepage_admin, {
+    "index": home, "recruit": recruit, "biketaja": biketaja, "cat_study": cat_study,
+    "pocket_blackbox": pocket_blackbox, "appblock": appblock, "recording": recording,
+    "attendance": attendance, "local_kiosk": local_kiosk, "kiosk_system": kiosk_system,
+    "memo_print": memo_print, "ble_call_system": ble_call_system,
+})
 
 
 # Google Search Console 인증 파일

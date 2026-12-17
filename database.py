@@ -63,6 +63,21 @@ def initialize():
             )
         """)
         db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_homepage (
+                id SMALLINT PRIMARY KEY CHECK (id = 1),
+                revision UUID NOT NULL, pages JSONB NOT NULL
+            )
+        """)
+        db.execute("""
+            INSERT INTO codenote_homepage (id, revision, pages)
+            VALUES (1, %s, '{}'::jsonb) ON CONFLICT (id) DO NOTHING
+        """, (uuid4(),))
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_homepage_images (
+                id UUID PRIMARY KEY, mime TEXT NOT NULL, content BYTEA NOT NULL
+            )
+        """)
+        db.execute("""
             CREATE TABLE IF NOT EXISTS codenote_ledger (
                 id UUID PRIMARY KEY, entry_date DATE NOT NULL,
                 item TEXT NOT NULL, amounts BIGINT[] NOT NULL

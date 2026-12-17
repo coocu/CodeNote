@@ -8,3 +8,5 @@ httpx[http2]>=0.27,<1
 PyJWT[crypto]>=2.8,<3
 google-auth[requests]>=2.30,<3
 cryptography>=43
+beautifulsoup4>=4.12,<5
+Pillow>=11,<13
