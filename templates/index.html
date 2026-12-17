@@ -1665,6 +1665,10 @@
           adminAuthError.hidden = false;
           return;
         }
+        if (params.get('contact') === 'admin' && data.canManageLedgerKeys === true) {
+          window.location.assign('/admin/homepage');
+          return;
+        }
         setAdminStatus(data.recruitEnabled === true);
         setNoticeStatus(data.noticeEnabled === true, data.noticeContent || '');
         homepageEditMenu.hidden = ledgerKeyMenu.hidden = data.canManageLedgerKeys !== true;
@@ -1765,7 +1769,11 @@
   const publicProjectPanels = ['projects', 'kiosk-management', 'academy-management', 'featured-apps'];
   const staffAuthRequested = params.get('staff') === 'auth';
   const recruitWasClosed = params.get('recruit') === 'closed';
-  if (params.get('contact') === 'menu') {
+  if (params.get('contact') === 'admin') {
+    // Recovery entry if the public CONTACT buttons were removed in the editor.
+    adminConfirm.style.removeProperty('display');
+    openModal('contact-admin-auth');
+  } else if (params.get('contact') === 'menu') {
     openModal('contact-menu');
   } else if (params.get('contact') === 'ledger') {
     openModal('ledger-auth');
@@ -1787,7 +1795,7 @@
     fetch('/api/notice/status', {cache: 'no-store'})
       .then((response) => response.ok ? response.json() : null)
       .then((data) => {
-        if (data && data.enabled === true && typeof data.content === 'string' && data.content.trim()) {
+        if (modal.hidden && data && data.enabled === true && typeof data.content === 'string' && data.content.trim()) {
           siteNoticeContent.textContent = data.content;
           openModal('site-notice');
         }

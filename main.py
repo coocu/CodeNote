@@ -374,6 +374,35 @@ def staff_status(request: Request):
     return {"authenticated": bool(staff_session(request))}
 
 
+def _homepage_check_area(area, code):
+    """Check a built-in screen in the editor without issuing or replacing a user session."""
+    if not 1 <= len(code) <= 256:
+        raise HTTPException(401, "인증불가")
+    normalized = code.lower()
+    security = is_ledger_security_key(code)
+    if area == "ledger":
+        accepted = security or database.lookup_ledger_key(code) is not None
+    elif area == "recruit-admin":
+        accepted = "kyh" in normalized
+    elif area == "catalog":
+        accepted = security
+    elif area == "partner":
+        accepted = "forensics" in normalized or security
+    elif area == "staff":
+        accepted = "note" in normalized
+    elif area in ("staff-forensics", "staff-codenote"):
+        accepted = "code" in normalized and "kyh" in normalized
+    else:
+        raise HTTPException(404)
+    if not accepted:
+        raise HTTPException(401, "인증불가")
+    result = _check_poket_auth(code)
+    if (result.get("status") != "approved" or not result.get("token")
+            or result.get("enabled", True) is not True or result.get("deletedAt")):
+        raise HTTPException(401, "인증불가")
+    return {"status": "ok", "manager": security}
+
+
 @app.post("/api/staff/auth")
 def staff_auth(req: RecruitAdminAuthRequest):
     code = req.code.strip()
@@ -641,6 +670,12 @@ def recruit_one_time_access(request: Request):
 def recruit(request: Request):
     allowed_once = False
     if not getattr(request.state, "homepage_preview", False) and not _current_recruit_enabled():
+        if request.cookies.get(RECRUIT_ONCE_COOKIE):
+            # A challenge is not a visit. Consume the one-time grant only after it.
+            request.state.site_pages = homepage.read_pages()
+            blocked = homepage.access.Access(request, request.state.site_pages).protect_page("recruit")
+            if blocked:
+                return blocked
         allowed_once = _consume_once_token(request)
         if not allowed_once:
             response = RedirectResponse(url="/?recruit=closed", status_code=303)
@@ -676,4 +711,4 @@ homepage.install(app, templates, _require_homepage_admin, {
     "pocket_blackbox": pocket_blackbox, "appblock": appblock, "recording": recording,
     "attendance": attendance, "local_kiosk": local_kiosk, "kiosk_system": kiosk_system,
     "memo_print": memo_print, "ble_call_system": ble_call_system,
-})
+}, lambda code: _check_poket_auth(code), _homepage_check_area, SITE_URL)

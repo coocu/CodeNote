@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const frame = $('site'), selector = $('screen'), editor = $('editor'), pencil = $('pencil');
+  const frame = $('site'), selector = $('screen'), editor = $('editor');
   const manager = $('manager'), items = $('items');
   const routes = JSON.parse($('routes').textContent);
   const names = new Map(Array.from(selector.options, o => [o.value, o.textContent]));
@@ -12,19 +12,21 @@
     'recruit-admin-auth-form':'contact-admin-control','staff-forensics-auth-form':'staff-forensics-resources'
   };
   const files = new Map(), history = [], trail = [];
-  const blank = () => ({values:{}, order:{}, added:{}, deleted:[], types:{}, align:{}, offsets:{}, arrangements:[], widths:{}, moves:[], aliases:[]});
+  const blank = () => ({gates:{}, values:{}, order:{}, added:{}, deleted:[], types:{}, align:{}, offsets:{}, arrangements:[], widths:{}, moves:[], aliases:[]});
   let revision, pages={}, notice, previousNotice, base, current, doc, originals, root;
-  let busy = false, active, timer, hover, dragging, touchTimer, suppressClick=0;
+  let busy = false, active, timer, dragging;
   const uid = () => crypto.randomUUID().replace(/-/g,'').slice(0,16);
   const page = () => current?.split('/')[0];
-  const patch = () => pages[page()] ??= blank();
+  const embedded = new Set();
+  const owner = key => embedded.has(key?.split('.')[0]) ? 'staff_forensics_links' : page();
+  const patch = key => pages[owner(key)] ??= blank();
   const snapshot = () => JSON.stringify({pages, notice});
   const changed = () => base !== undefined && (snapshot() !== base || !!active?.dirty);
   const scope = sel => [...root.querySelectorAll(sel)].filter(node => root !== doc.body || !node.closest(panels));
   const stage = () => root.matches('[data-kind=section]') ? root : scope('[data-kind=section]')[0];
   const slug = key => pages[key]?.slug || routes.builtins[key];
   const getScroll = () => ({y:doc?.documentElement.scrollTop || 0, popup:root?.parentElement?.scrollTop || 0});
-  const currentValue = key => key === 'notice' ? notice : pages[page()]?.values[key] ?? originals[key];
+  const currentValue = key => key === 'notice' ? notice : pages[owner(key)]?.values[key] ?? originals[key];
   function element(type, text, css) {
     const el = document.createElement(type);
     if (css) el.className = css;
@@ -53,7 +55,7 @@
     $('state').classList.toggle('dirty', dirty);
     $('save').disabled = busy || !dirty;
     $('undo').disabled = busy || (!history.length && !active?.dirty);
-    $('back').disabled = busy || !trail.length;
+    $('back').disabled = busy || (!trail.length && !gateView);
     selector.disabled = $('arrange').disabled = $('home').disabled = $('add').disabled = $('manage').disabled = busy || !current;
     document.body.classList.toggle('busy', busy);
   }
@@ -79,6 +81,8 @@
     finally { busy = false; status(); }
   }
   const css = [
+    '.cn-input-edit{display:block!important;width:auto!important;padding:4px 7px!important;margin:4px 0 0 auto!important;border:none!important;background:transparent!important;font-size:12px!important;color:#265ae8!important;cursor:pointer}',
+    'input[data-test-key]{cursor:text!important;user-select:text!important}',
     '[data-removed]{display:none!important}',
     '.cn-picking [data-pos]:hover{outline:2px dashed #e42879!important;outline-offset:2px;cursor:crosshair!important}',
     '.cn-picked{outline:2px solid #245ee8!important;outline-offset:2px;background-color:#2563eb0f!important}',
@@ -108,17 +112,238 @@
     selector.value = current || 'index';
   }
 
+  const previewCache=new Map();
+  function preview(key) {
+    // No passwords, file bytes or live form values in the cache.
+    const body=JSON.stringify(pages[key] || {});
+    const cached=previewCache.get(key);
+    if (cached?.body===body) return cached.pending;
+    const pending=request('/preview/'+key,{method:'POST',headers:{'Content-Type':'application/json'},body});
+    previewCache.delete(key);
+    if (previewCache.size>=14) previewCache.delete(previewCache.keys().next().value);
+    previewCache.set(key,{body,pending});
+    pending.catch(()=>{if (previewCache.get(key)?.pending===pending) previewCache.delete(key);});
+    return pending;
+  }
+  const promptNames={title:'제목',description:'안내 문구',placeholder:'입력 안내',confirm:'확인 버튼',cancel:'취소 버튼',denied:'인증 실패 문구'};
+  let gateView;
+  function closeGate() {
+    if (!gateView) return;
+    const {box}=gateView;
+    gateView=null;
+    box.querySelector('input').value='';
+    box.remove();
+    status();
+  }
+  function gateSettings(control, reopen=false) {
+    const key=control.dataset.control, gate=pages[page()]?.gates[key];
+    const copy={...CodeNoteAccess.defaults,...gate};
+    const next=nextAction(control);
+    finish();
+    closeGate();
+    openManager('insert');
+    const form=startForm('인증키 설정');
+    const check=element('label',null,'check'), enabled=element('input');
+    enabled.type='checkbox';
+    enabled.checked=!!gate;
+    check.append(enabled,'이 버튼에 인증키 입력 화면 추가');
+    form.append(check);
+    const fields=element('div');
+    form.append(fields);
+    const words=fieldInput(fields,'포함할 단어 · 선택',gate?.words?.join(', '),'쉼표로 구분');
+    const mode=element('select');
+    mode.add(new Option('모든 단어 포함','all'));
+    mode.add(new Option('한 단어 이상 포함','any'));
+    mode.setAttribute('aria-label','인증키 단어 조건');
+    mode.value=gate?.mode || 'all';
+    fields.append(mode,element('p','비워 두면 활성 상태의 일반 인증키로 열립니다. 대소문자는 구분하지 않습니다. 기존 권한 확인은 그대로 유지됩니다.'));
+    const inputs={};
+    for (const [id,name] of Object.entries(promptNames)) {
+      const input=inputs[id]=fieldInput(fields,name,copy[id]);
+      input.maxLength=id==='description'?500:100;
+      input.name=id;
+    }
+    const update=()=>{fields.hidden=!enabled.checked;};
+    enabled.onchange=update;
+    update();
+    submit(form,'적용',()=>{
+      const list=[...new Set(words.value.split(/[,，]/).map(w=>w.trim()).filter(Boolean))];
+      const labels=Object.fromEntries(Object.entries(inputs).map(([id,input])=>[id,input.value.trim()]));
+      if (enabled.checked) {
+        if (list.length>20 || list.some(word=>word.length>64)) return '단어는 64자 이내로 20개까지 입력해 주세요.';
+        if (!labels.title || !labels.confirm || !labels.cancel || !labels.denied) return '제목, 확인·취소 버튼과 실패 문구를 입력해 주세요.';
+      }
+      checkpoint();
+      if (enabled.checked) patch().gates[key]={words:list,mode:mode.value,...labels};
+      else delete patch().gates[key];
+      manager.close();
+      status();
+      if (enabled.checked && reopen) showGate(control,next);
+      else openButton(control);
+    });
+  }
+  function isPublicPanel(id) {
+    return names.has(page()+'/'+id) && !/^(staff|partner|contact|catalog|ledger|site-notice|recruit-closed)/.test(id);
+  }
+  function canGate(control,next) {
+    if (!control || !next || ['staff_forensics_links','store_materials','ledger','ledger_user'].includes(page())) return false;
+    if (control.closest('form') || control.matches('.back-mini,[download]')) return false;
+    if (control.matches('[data-modal-target],[data-recruit-modal-target]')) return true;
+    const href=control.getAttribute('href');
+    if (!href) return false;
+    const url=new URL(href,location.origin);
+    if (url.origin!==location.origin) return url.protocol==='https:';
+    const id=destination(control);
+    return (url.hash && href.startsWith('#') && isPublicPanel(url.hash.slice(1))) || id==='index/ledger-auth' || (!!id && names.has(id) && !id.includes('/') && id!=='index' && id!==page());
+  }
+  function showGate(control,next) {
+    finish();
+    closeGate();
+    const gate=pages[page()].gates[control.dataset.control];
+    const box=CodeNoteAccess.create(doc,gate);
+    gateView={control,gate,next,box};
+    box.addEventListener('cancel',event=>{event.preventDefault();finish(false);closeGate();});
+    enableAuthField(box);
+    box.showModal();
+    box.querySelector('input').focus();
+    status();
+  }
+  function promptEditor(el) {
+    const {control,gate,next,box}=gateView;
+    const field=el.dataset.promptField;
+    const old=gate[field] ?? CodeNoteAccess.defaults[field];
+    const label=element('label',promptNames[field]), input=element('textarea');
+    input.maxLength=field==='description'?500:100;
+    input.value=old;
+    input.rows=1;
+    label.append(input);
+    const a=active={el,old,input,dirty:false,required:!['description','placeholder'].includes(field),update:value=>{
+      gate[field]=value;
+      if (field==='placeholder') box.querySelector('input').placeholder=value;
+      else el.textContent=value;
+      if (field==='description') el.hidden=!value;
+    }};
+    input.oninput=()=>{a.dirty=true;status();};
+    const actions=element('div',null,'actions');
+    actions.append(button('완료','수정 완료',()=>finish(),'primary'),button('취소','수정 취소',()=>finish(false)),
+      button('인증키 설정','인증키 설정',()=>gateSettings(control,true)),
+      button('삭제','인증 화면 삭제',()=>{
+        if (!confirm('이 버튼에서 추가 인증 화면을 삭제할까요?')) return;
+        finish(false);closeGate();checkpoint();delete patch().gates[control.dataset.control];status();openButton(control);
+      },'remove'));
+    editor.hidden=false;
+    editor.classList.add('expanded');
+    editor.append(label,actions);
+    if (field==='confirm' || field==='cancel') {
+      const forward=button('다음 화면으로 이동','다음 화면으로 이동',()=>{
+        finish();
+        if (field==='cancel') return closeGate();
+        checkLogin(box,'/try-access',{gate},()=>{closeGate();next.run();});
+      },'navigate');
+      forward.append(element('small',field==='confirm'?next.label:'이전 화면'));
+      editor.append(forward);
+    }
+    input.focus({preventScroll:true});input.select();
+    position();
+  }
+  function enableAuthField(container) {
+    const input=container.querySelector('input[type=password]');
+    if (!input) return;
+    input.readOnly=false;
+    input.maxLength=256;
+    input.dataset.testKey='';
+    input.setAttribute('autocapitalize','none');
+    const hint=doc.createElement('button');
+    hint.type='button';hint.className='cn-input-edit';hint.textContent='입력 안내 수정';
+    hint.dataset.promptField='placeholder';
+    input.after(hint);
+  }
+  async function checkLogin(container,url,extra,success) {
+    const input=container.querySelector('input[type=password]');
+    const error=container.querySelector('.admin-popup-error,[role=alert]');
+    const fail=(kind,fallback)=>{
+      const text=container.querySelector('[data-feedback="'+kind+'"]')?.textContent || fallback;
+      if (error) {error.textContent=text;error.hidden=false;}
+      else message(text,true);
+      input.focus();
+    };
+    const code=input.value.trim();
+    input.value='';
+    if (!code) return fail('missing','인증키를 입력해 주세요.');
+    if (error) error.hidden=true;
+    let result;
+    await task(async()=>{
+      try {
+        const res=await fetch('/api/homepage'+url,{method:'POST',cache:'no-store',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({...extra,code})});
+        if (!res.ok) {
+          if (res.status===401 || res.status===403) return fail('denied',extra.gate?.denied || '인증불가');
+          throw Error();
+        }
+        const data=await res.json();
+        if (data.status==='ok') result=data;
+        else fail('denied','인증불가');
+      } catch (_) {fail('offline','인증을 확인할 수 없습니다. 다시 시도해 주세요.');}
+    });
+    if (result && container.isConnected) success(result);
+  }
+  function loginAction(control) {
+    const form=control.matches('button[type=submit]') && control.form;
+    if (!form || !form.querySelector('[data-test-key]')) return;
+    const area=form.id.replace(/-auth-form$/,'');
+    const id=area==='ledger'?'ledger':area==='staff-codenote'?null:'index/'+afterLogin[form.id];
+    return {label:names.get(id) || '다운로드 인증 확인',run:()=>{
+      checkLogin(form,'/try-login/'+area,{},result=>{
+        if (area==='staff-codenote') return message('인증확인 · 편집 중에는 파일을 내려받지 않습니다.');
+        if (area==='recruit-admin') {
+          for (const item of doc.querySelectorAll('#homepage-edit-menu,#ledger-key-menu')) item.hidden=!result.manager;
+          doc.getElementById('ledger-key-menu').parentElement.classList.toggle('with-ledger-keys',result.manager);
+        }
+        if (area==='partner') doc.getElementById('partner-delete').hidden=!result.manager;
+        go(area==='ledger' && !result.manager?'ledger_user':id);
+      });
+    }};
+  }
+
+  // Safari may deliver the previous iframe's load event during a fast switch.
+  // Bind as soon as this document has parsed, without waiting for its photos.
+  function mount(source) {
+    const marker=uid();
+    source.documentElement.dataset.editorFrame=marker;
+    return new Promise((resolve,reject)=>{
+      let timer;
+      const timeout=setTimeout(()=>{
+        clearInterval(timer);
+        frame.onload=null;
+        reject(Error('화면을 불러오지 못했습니다. 다시 시도해 주세요.'));
+      },15000);
+      const check=()=>{
+        const next=frame.contentDocument;
+        if (next?.documentElement?.dataset.editorFrame!==marker || next.readyState==='loading') return;
+        clearInterval(timer);
+        clearTimeout(timeout);
+        frame.onload=null;
+        resolve(next);
+      };
+      frame.onload=check;
+      timer=setInterval(check,16);
+      frame.srcdoc='<!doctype html>'+source.documentElement.outerHTML;
+    });
+  }
   async function load(id, refresh=false, scroll, focusItem) {
     if (!names.has(id)) return;
+    closeGate();
+    if (doc) {
+      for (const field of doc.querySelectorAll('[data-test-key]')) field.value='';
+      for (const error of doc.querySelectorAll('form[id$="-auth-form"] .admin-popup-error')) error.hidden=true;
+    }
     if (arranging()) selectMode(false);
-    hidePencil();
+
     const [key,panel] = id.split('/');
     const position = scroll || (id === current ? getScroll() : {y:0,popup:0});
+    const resources=id==='index/staff-forensics-resources' ? await preview('staff_forensics_links') : null;
     if (!doc || key !== page() || refresh) {
-      const result = await request('/preview/' + key, {
-        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pages[key] || {})
-      });
-      originals = result.fields;
+      const result = await preview(key);
       const source = new DOMParser().parseFromString(result.html,'text/html');
       for (const img of source.images) {
         const file = files.get(img.getAttribute('src'));
@@ -127,24 +352,39 @@
       }
       if (key === 'staff_forensics_links') source.body.firstElementChild.classList.add('cn-links');
       source.head.append(element('style',css));
-      await new Promise(resolve => {
-        frame.onload = resolve;
-        frame.srcdoc = '<!doctype html>' + source.documentElement.outerHTML;
-      });
-      doc = frame.contentDocument;
+      doc = await mount(source);
+      embedded.clear();
+      originals = {...result.fields};
       bindDocument();
       const bike = doc.querySelector('.bike-filter');
       if (bike) bike.hidden = false;
       const tab = doc.querySelector('.platform-tab.active') || doc.querySelector('.platform-tab,.bike-filter [data-screen]');
       if (tab) selectPlatform(tab);
+      // Disabled live actions still need to open their text editor. The sandbox
+      // has no site scripts and every click/submit is intercepted below.
+      doc.querySelectorAll('button[disabled]').forEach(button=>button.disabled=false);
       doc.querySelectorAll('input,textarea').forEach(input=>{input.readOnly=true;input.autocomplete='off';});
+      for (const form of doc.querySelectorAll('form[id$="-auth-form"]')) enableAuthField(form);
       for (const el of doc.querySelectorAll('#homepage-edit-menu,#ledger-key-menu,#partner-delete')) el.hidden = false;
       doc.getElementById('ledger-key-menu')?.parentElement.classList.add('with-ledger-keys');
-      const links = doc.getElementById('staff-forensics-links');
-      if (links) links.append(button('다운로드 목록 열기 →','포렌식 다운로드 목록',()=>go('staff_forensics_links'),'staff-resource-card'));
       const announcement = doc.getElementById('site-notice-content');
       if (announcement) announcement.textContent = notice;
       for (const el of doc.querySelectorAll('[data-pos],[data-item]')) el.draggable = true;
+    }
+    if (resources) {
+      // This list is served separately on the live site. Keep its own patch IDs
+      // when editing it directly inside the authenticated resources popup.
+      const source=new DOMParser().parseFromString(resources.html,'text/html');
+      const grid=source.querySelector('.staff-resource-grid');
+      for (const node of grid.querySelectorAll('[data-control],[data-cne]')) {
+        if (node.dataset.cne) embedded.add(node.dataset.cne);
+        if (node.dataset.control) embedded.add(node.dataset.control);
+        node.removeAttribute('data-item');
+        node.removeAttribute('data-owner-group');
+        node.removeAttribute('href');
+      }
+      Object.assign(originals,resources.fields);
+      doc.getElementById('staff-forensics-links').replaceChildren(...grid.children);
     }
     current = id;
     selector.value = id;
@@ -162,7 +402,7 @@
     doc.documentElement.scrollTop = position.y;
     if (panel) root.parentElement.scrollTop = position.popup;
     if (focusItem) {
-      const target = doc.querySelector('[data-item="'+focusItem+'"],[data-pos="'+focusItem+'"]');
+      const target = doc.querySelector('[data-item="'+focusItem+'"],[data-pos="'+focusItem+'"],[data-control="'+focusItem+'"]');
       if (target) {
         target.scrollIntoView({block:'center'});
         target.classList.add('cn-selected');
@@ -171,7 +411,8 @@
     }
   }
   function go(id) {
-    if (busy || !names.has(id) || id === current) return;
+    if (busy || !names.has(id)) return;
+    if (id===current) {finish();closeGate();return;}
     finish();
     task(async () => {
       const previous = {id:current,scroll:getScroll()};
@@ -193,6 +434,11 @@
     if (href.startsWith('#')) return page() + '/' + href.slice(1);
     const url = new URL(href,location.origin);
     if (url.origin !== location.origin) return;
+    if (url.pathname === '/staff/ledger' || url.searchParams.get('contact')==='ledger') return 'index/ledger-auth';
+    if (url.searchParams.get('contact')==='menu') return 'index/contact-menu';
+    if (url.searchParams.get('contact')==='admin') return 'index/contact-admin-auth';
+    if (url.searchParams.get('staff')==='auth') return 'index/staff-auth';
+    if (url.searchParams.get('staff')==='menu') return 'index/staff-select';
     if (url.pathname === '/staff/store-materials') return 'store_materials';
     if (url.searchParams.get('staff') === 'resources') return 'index/staff-resources';
     const path = url.pathname.slice(1);
@@ -221,10 +467,6 @@
     placeholder:'입력 안내', 'aria-label':'접근성 설명', title:'도움말', href:'연결 주소', content:'검색 설명', notice:'공지 내용'};
   const groupNames = {badge:'배지', menu:'메뉴', row:'항목', card:'카드', section:'섹션', list:'항목'};
 
-  function hidePencil() {
-    pencil.hidden = true;
-    hover = null;
-  }
   function pick(node) {
     if (!node) return;
     if (node.id === 'site-notice-content') return 'notice';
@@ -252,49 +494,142 @@
     }
     return {el,key};
   }
-  function showPencil(event) {
-    if (arranging() || busy || active || dragging || event.pointerType==='touch') return;
-    const link = event.target.closest(controls);
-    let el = event.target.closest('[data-cne]');
-    if (link && (!el || el===link || !link.contains(el))) {
-      el=link.querySelector('strong[data-cne],h3[data-cne]') || link.querySelector('[data-cne]') || link;
+  // Match the public site's navigation without executing form submissions or downloads.
+  function nextAction(control) {
+    const login=loginAction(control);
+    if (login) return login;
+    if (control.id==='calendar-toggle') {
+      const calendar=doc.getElementById('calendar-view');
+      return {label:calendar.hidden?'캘린더':'가계부',run:()=>{
+        calendar.hidden=!calendar.hidden;
+        doc.getElementById('ledger-view').hidden=!calendar.hidden;
+        control.setAttribute('aria-pressed',String(!calendar.hidden));
+      }};
     }
-    if (hover && link?.contains(hover.el) && event.target===link) return;
-    if (!link || !el || !pick(el) || !link.contains(el)) return hidePencil();
-    hover = {el,key:pick(el)};
-    const rect = link.getBoundingClientRect(), offset = frame.getBoundingClientRect();
-    pencil.style.left = Math.max(2,Math.min(innerWidth-34,offset.left+rect.right-14))+'px';
-    pencil.style.top = Math.max(offset.top+1,offset.top+rect.top-10)+'px';
-    pencil.hidden = false;
+    if (control.id==='cash-button' || control.id==='box-close') {
+      const box=doc.getElementById('safebox');
+      return {label:box.open?'가계부':'세이프박스',run:()=>box.open?box.close():box.showModal()};
+    }
+    if (control.id==='recruit-entry-link') {
+      return {label:'인재채용',run:async()=>{
+        let enabled;
+        await task(async()=>{const res=await fetch('/api/recruit/status',{cache:'no-store'});
+          if (!res.ok) throw Error('채용 상태를 확인하지 못했습니다.');
+          enabled=(await res.json()).enabled;});
+        if (typeof enabled==='boolean') go(enabled?'recruit':'index/recruit-closed');
+      }};
+    }
+    const screen = id => ({label:names.get(id), run:()=>go(id)});
+    const pageTargets = {
+      'homepage-edit-menu':'index', 'recruit-once-button':'recruit', 'notice-hide-today':'index'
+    };
+    if (Object.hasOwn(pageTargets,control.id)) return screen(pageTargets[control.id]);
+    if (control.matches('[data-modal-close],[data-recruit-modal-close]')) return screen(page());
+    if (control.matches('.platform-tab,[data-screen]')) {
+      return {label:control.textContent.trim(),run:()=>selectPlatform(control)};
+    }
+    if (control.matches('summary')) {
+      const details=control.closest('details');
+      if (details) return {label:details.open?'접기':'펼치기',run:()=>{details.open=!details.open;}};
+    }
+    if (control.id==='catalog-add' || control.id==='catalog-cancel') {
+      const opening=control.id==='catalog-add';
+      return {label:opening?'인증키 추가':'인증키 목록',run:()=>{
+        doc.getElementById('catalog-view').hidden=opening;
+        doc.getElementById('catalog-editor').hidden=!opening;
+        root.parentElement.scrollTop=0;
+      }};
+    }
+    const id=destination(control);
+    if (id && names.has(id) && id!==current) return screen(id);
+    const href=control.getAttribute('href');
+    if (!href || href==='#' || control.hasAttribute('download')) return;
+    const url=new URL(href,location.origin);
+    if (url.origin===location.origin && url.hash && (id===current || href.startsWith('#'))) {
+      const anchor=doc.getElementById(url.hash.slice(1));
+      if (anchor) return {label:'해당 위치',run:()=>{
+        for (const ancestor of doc.querySelectorAll('details')) if (ancestor.contains(anchor)) ancestor.open=true;
+        anchor.scrollIntoView({block:'start'});
+      }};
+    }
+    if (id===current) return {label:names.get(id),run:()=>{doc.documentElement.scrollTop=0;}};
+    if (url.protocol==='https:' && url.origin!==location.origin && page()!=='staff_forensics_links'
+        && !/\.(zip|exe|apk|dmg|msi|pdf|pkg)$/i.test(url.pathname)) {
+      return {label:url.hostname+' · 새 탭',run:()=>window.open(url.href,'_blank','noopener,noreferrer')};
+    }
+  }
+
+  function buttonParts(control) {
+    const parts=[];
+    for (const el of [control,...control.querySelectorAll('[data-cne]')]) {
+      if (!el.dataset.cne || el.closest('[data-control]')!==control) continue;
+      const prefix=el.dataset.cne+'.';
+      for (let i=0;Object.hasOwn(originals,prefix+'text'+i);i++)
+        parts.push({el,key:prefix+'text'+i});
+      if (Object.hasOwn(originals,prefix+'image')) parts.push({el,key:prefix+'image'});
+    }
+    return parts;
+  }
+  function openButton(control,target) {
+    const parts=buttonParts(control);
+    const best=parts.find(part=>part.key===target?.key)
+      || parts.find(part=>part.el.matches('strong,h2,h3') && !part.el.closest('[aria-hidden=true]'))
+      || parts.find(part=>!part.el.closest('[aria-hidden=true]') && !part.key.endsWith('.image'))
+      || parts[0];
+    if (best) return edit(best.el,best.key);
+    const fallback=pick(control);
+    if (fallback) return edit(control,fallback);
+    const next=nextAction(control);
+    if (next) next.run();
+    else message('이 버튼에는 편집할 문구가 없습니다.');
+  }
+
+  function removeButton(control) {
+    const entry=control.matches('[data-modal-target="contact-admin-auth"],[data-modal-target="contact-menu"],#homepage-edit-menu,#recruit-admin-confirm');
+    const label=control.textContent.trim().replace(/\s+/g,' ').slice(0,46) || '선택한 항목';
+    const authNote=pages[page()]?.gates[control.dataset.control]?'\n연결된 화면의 인증 조건은 유지됩니다.':'';
+    const help=entry?'\n관리자 메뉴를 삭제한 경우 '+location.origin+'/?contact=admin 에서 다시 인증할 수 있습니다.':'';
+    if (!confirm('‘'+label+'’ 버튼을 삭제할까요?\n연결된 화면은 유지되며 관리에서 버튼을 복원할 수 있습니다.'+authNote+help)) return;
+    finish(false);
+    checkpoint();
+    patch(control.dataset.control).deleted.push(control.dataset.control);
+    refresh();
+  }
+  function restoreButton(id) {
+    checkpoint();
+    patch(id).deleted=patch(id).deleted.filter(key=>key!==id);
+    manager.close();
+    refresh(id);
   }
   function handleClick(event) {
-    const el = event.target;
+    const el=event.target;
     if (el.closest('cn-edit')) return;
-    if (arranging()) {event.preventDefault();chooseBlock(el);return;}
-    if (el.closest('summary') && !event.altKey) {finish();return;}
+    if (el.matches('[data-test-key]') && !busy) {finish();return;}
     event.preventDefault();
-    if (busy || Date.now()<suppressClick) return;
-    finish();
-    hidePencil();
-    const target = clicked(event);
-    if (event.altKey && target) return edit(target.el,target.key);
-    if (el.closest('[data-modal-close],[data-recruit-modal-close]')) return go(page());
-    if (el.closest('#staff-forensics-links')) return go('staff_forensics_links');
-    const tab = el.closest('.platform-tab,[data-screen]');
-    if (tab) return selectPlatform(tab);
-    const id = destination(el);
-    if (names.has(id)) return go(id);
-    const href = el.closest('a')?.getAttribute('href');
-    if (href?.startsWith('#') && doc.getElementById(href.slice(1))) {
-      doc.getElementById(href.slice(1)).scrollIntoView({block:'start'});
+    if (busy) return;
+    if (gateView) {
+      finish();
+      const field=el.closest('[data-prompt-field]');
+      if (field) promptEditor(field);
       return;
     }
+    if (el.matches('.cn-input-edit')) {
+      const input=el.previousElementSibling;
+      return edit(input,input.dataset.cne+'.placeholder');
+    }
+    if (arranging()) return chooseBlock(el);
+    finish();
+    if (el.matches('.home-modal-backdrop,.recruit-modal-backdrop')) return go(page());
+    const target=clicked(event);
+    const control=el.closest('[data-control]');
+    if (control) return openButton(control,target);
     if (target) edit(target.el,target.key);
   }
+
   function position() {
     if (!active) return;
-    const {el,inline} = active;
-    const rect = (inline || el).getBoundingClientRect(), frameBox = frame.getBoundingClientRect();
+    const {el,inline,control} = active;
+    const rect = (inline || control || el).getBoundingClientRect(), frameBox = frame.getBoundingClientRect();
     const viewport = window.visualViewport;
     const width = viewport?.width || innerWidth, height = viewport?.height || innerHeight;
     const x = viewport?.offsetLeft || 0, y = viewport?.offsetTop || 0;
@@ -319,8 +654,8 @@
   }
   function write(key,value) {
     if (key==='notice') notice=value;
-    else if (originals[key]===value) delete patch().values[key];
-    else patch().values[key]=value;
+    else if (originals[key]===value) delete patch(key).values[key];
+    else patch(key).values[key]=value;
   }
   function finish(commit=true) {
     if (!active) return;
@@ -330,18 +665,18 @@
     if (!commit || !a.dirty) value=old;
     if (a.required && !value.trim()) value=old || original;
     if (value.length>20000) {message('문구는 20,000자까지 입력할 수 있습니다.',true);value=old;}
-    if (value!==old) {checkpoint();write(key,value);}
+    if (value!==old) {checkpoint();if (a.update) a.update(value);else write(key,value);}
     if (inline) {
       const node=doc.createTextNode(value || '\u200b');
       inline.replaceWith(node);
       if (value.includes('\n')) el.style.whiteSpace='pre-line';
       for (const parent of a.dragParents) parent.draggable=true;
-    } else if (attr.startsWith('text')) {
+    } else if (attr?.startsWith('text')) {
       const node=textNodes(el)[Number(attr.slice(4))];
       if (node) node.data=node.data.replace(/\S[\s\S]*\S|\S/,()=>value || '\u200b');
     } else if (key==='notice') el.textContent=value;
-    else if (!['image','href'].includes(attr)) el.setAttribute(attr,value);
-    el.classList.remove('cn-selected');
+    else if (!a.update && !['image','href'].includes(attr)) el.setAttribute(attr,value);
+    (a.control || el).classList.remove('cn-selected');
     active=null;
     editor.hidden=true;
     editor.replaceChildren();
@@ -355,18 +690,19 @@
   }
   function edit(el,key) {
     if (!key || busy) return;
-    if (key.endsWith('.href')) return linkDialog(el,key);
+    if (key.endsWith('.href') && !el.hasAttribute('data-control')) return linkDialog(el,key);
     finish();
-    hidePencil();
+
     if (manager.open) manager.close();
     const old=currentValue(key), original=key==='notice'?previousNotice:originals[key];
     const attr=key.split('.')[1] || 'notice';
     const isText=attr.startsWith('text');
     const required=isText && el.matches('[data-modal-target="contact-menu"],[data-modal-target="contact-admin-auth"],#recruit-admin-confirm,#homepage-edit-menu');
-    const a=active={key,attr,el,old,original,required,dirty:false,dragParents:[]};
+    const control=el.closest('[data-control]');
+    const a=active={key,attr,el,old,original,required,control,dirty:false,dragParents:[]};
     const visible=!el.closest('head,[hidden],[data-removed]') && root.contains(el);
     const target=isText && textNodes(el)[Number(attr.slice(4))];
-    const inline=visible && target && !el.closest(controls+',select,textarea,option');
+    const inline=visible && !control && target && !el.closest(controls+',select,textarea,option');
     const actions=element('div',null,'actions');
     editor.hidden=false;
     editor.classList.toggle('expanded',!inline);
@@ -400,10 +736,27 @@
       const sel=doc.getSelection();
       sel.removeAllRanges();sel.addRange(range);
     } else {
-      el.classList.add('cn-selected');
-      const label=element('label',titleFor(el,key));
+      (control || el).classList.add('cn-selected');
+      const parts=control ? buttonParts(control) : [];
+      if (parts.length>1) {
+        const select=element('select',null,'button-parts');
+        select.setAttribute('aria-label','버튼에서 수정할 부분');
+        for (const part of parts) {
+          const sample=part.key.endsWith('.image')?'사진':String(currentValue(part.key) || '(빈 문구)').trim().slice(0,35);
+          select.add(new Option(titleFor(part.el,part.key)+' · '+sample,part.key));
+        }
+        select.value=key;
+        select.onchange=()=>{
+          const part=parts.find(p=>p.key===select.value);
+          if (part) edit(part.el,part.key);
+        };
+        editor.append(select);
+      }
+      const label=element('label',control && isText?'버튼':titleFor(el,key));
       editor.append(label);
-      if (attr==='image') {
+      if (attr==='href') {
+        label.append(button(old || '링크 설정','연결 주소 편집',()=>linkDialog(el,key)));
+      } else if (attr==='image') {
         const img=element('img');
         img.src=el.src;
         img.alt=el.alt;
@@ -421,18 +774,36 @@
     }
     actions.append(button('완료','수정 완료',()=>finish(),'primary'),button('취소','수정 취소',()=>finish(false)));
     if (old!==original) actions.append(button('기본값','기본값 복원',()=>{finish(false);changeField(el,key,original);}));
-    if (old && !required) actions.append(button('삭제','선택한 내용 지우기',()=>{finish(false);changeField(el,key,'');},'remove'));
+    if (!control && old && !required) actions.append(button('삭제','선택한 내용 지우기',()=>{finish(false);changeField(el,key,'');},'remove'));
+    if (control && attr==='image') actions.append(button('사진만 삭제','사진만 삭제',()=>{finish(false);changeField(el,key,'');},'remove'));
     const item=el.closest('[data-item]');
-    if (item) actions.append(button('항목','항목 추가 및 순서 변경',()=>openManager('structure',item.dataset.item)));
+    if (item && !control) actions.append(button('항목','항목 추가 및 순서 변경',()=>openManager('structure',item.dataset.item)));
     const link=el.closest('a,button');
     const hrefKey=link?.dataset.cne+'.href';
-    if (Object.hasOwn(originals,hrefKey)) {
+    if (Object.hasOwn(originals,hrefKey) && key!==hrefKey) {
       actions.append(button('링크','연결 주소 편집',()=>linkDialog(link,hrefKey)));
     }
     const block=el.closest('[data-pos]');
     if (block) actions.append(button('배치','정렬과 크기',()=>layoutEditor(block)));
     if (attr==='image') layoutEditor(el);
+    const next=control && nextAction(control);
+    const gate=control && pages[page()]?.gates[control.dataset.control];
+    if (gate || canGate(control,next)) {
+      actions.append(button(gate?'인증키 설정':'인증키','인증키 설정',()=>gateSettings(control)));
+    }
+    if (control) actions.append(button('삭제','버튼 삭제',()=>removeButton(control),'remove'));
     editor.append(actions);
+    if (next) {
+      const dest=destination(control)?.split('/')[0];
+      if (!gate && !control.form && dest && dest!==page() && names.has(dest)) preview(dest);
+      const navigate=button('다음 화면으로 이동','다음 화면으로 이동',()=>{
+        finish();
+        if (gate) showGate(control,next);
+        else next.run();
+      },'navigate');
+      navigate.append(element('small',gate?(gate.title || '인증키 확인'):next.label));
+      editor.append(navigate);
+    }
     position();
   }
   function layoutEditor(el) {
@@ -597,6 +968,10 @@
     choose.add(new Option('메인 화면','/'));
     for (const id of Object.keys({...routes.builtins,...pages})) if (slug(id))
       choose.add(new Option(names.get(id)+'  /'+slug(id),'/'+slug(id)));
+    for (const panel of doc.querySelectorAll(panels)) {
+      const id=panel.dataset.modalPanel || panel.dataset.recruitModalPanel;
+      if (isPublicPanel(id)) choose.add(new Option('팝업 · '+names.get(page()+'/'+id),'#'+id));
+    }
     if (link) choose.add(new Option('기존 연결 복원',originals[key]));
     form.append(choose);
     const input=fieldInput(form,'연결 주소',link?currentValue(key):'','/appblock 또는 https://…');
@@ -625,7 +1000,7 @@
       list.append(button('＋ 사진','사진 추가',()=>pic.click()),pic);
     }
     list.append(button('＋ 새 페이지','새 페이지 만들기',()=>pageForm(),'primary'));
-    items.append(list,element('p','문구와 가격은 화면에서 바로 누르세요. 버튼은 연필을 누르거나 길게 눌러 수정할 수 있습니다.'));
+    items.append(list,element('p','문구와 가격은 직접 누르세요. 버튼을 누르면 수정, 삭제, 다음 화면으로 이동을 선택할 수 있습니다.'));
     if (stage()) items.append(element('p','사진 파일을 화면에 끌어 놓을 수 있습니다. 사진이나 버튼을 드래그해 위치를 옮기세요.'));
     items.append(button('목록 · 가격표 항목 추가','목록 및 가격표 관리',()=>openManager('structure')));
   }
@@ -640,6 +1015,16 @@
     manager.close();refresh(from);
   }
   function structure(selected) {
+    const removed=scope('[data-control][data-removed]:not([data-item])');
+    if (removed.length) {
+      items.append(element('div','삭제한 버튼','group line'));
+      for (const el of removed) {
+        const row=element('div',null,'line deleted');
+        const label=el.textContent.trim().replace(/\s+/g,' ').slice(0,60) || el.getAttribute('aria-label') || '버튼';
+        row.append(element('strong',label),button('복원','버튼 복원',()=>restoreButton(el.dataset.control)));
+        items.append(row);
+      }
+    }
     const groups=scope('[data-group]');
     if (root.dataset.group) groups.unshift(root);
     for (const group of groups) {
@@ -687,7 +1072,7 @@
         row.append(title,actions);items.append(row);
       }
     }
-    if (!groups.length) items.append(element('p','이 화면에서는 문구 찾기로 편집할 수 있습니다.'));
+    if (!groups.length && !removed.length) items.append(element('p','이 화면에서는 문구 찾기로 편집할 수 있습니다.'));
     items.querySelector('.selected')?.scrollIntoView({block:'center'});
   }
   function find() {
@@ -713,7 +1098,8 @@
     if (!items.childElementCount) items.append(element('p','일치하는 문구가 없습니다.'));
   }
   function openManager(tab,selected) {
-    finish();hidePencil();
+    finish();
+    closeGate();
     if (arranging()) selectMode(false);
     if (!manager.open) manager.showModal();
     $('manager-title').textContent=names.get(current);
@@ -733,7 +1119,8 @@
   const arranging=()=>!$('align-tools').hidden;
   const groupOf=id=>pages[page()]?.arrangements.find(group=>group.items.includes(id));
   function selectMode(enable) {
-    finish();hidePencil();unmark();
+    finish();
+    closeGate();unmark();
     for (const el of selected.values()) el.classList.remove('cn-picked');
     selected.clear();
     $('align-tools').hidden=!enable;
@@ -985,29 +1372,18 @@
     doc.addEventListener('click',handleClick,true);
     doc.addEventListener('submit',e=>e.preventDefault(),true);
     doc.addEventListener('keydown',shortcut);
-    doc.addEventListener('pointerover',showPencil);
-    doc.addEventListener('scroll',()=>{hidePencil();position();},true);
+
+    doc.addEventListener('scroll',()=>{position();},true);
     doc.addEventListener('pointerdown',event=>{
       if (event.target.closest('cn-edit')) return;
       finish();
-      if (arranging()) return;
-      if (event.pointerType!=='touch') return;
-      const node=clicked(event);
-      if (!node || !node.el.closest(controls)) return;
-      clearTimeout(touchTimer);
-      touchTimer=setTimeout(()=>{
-        suppressClick=Date.now()+800;
-        edit(node.el,node.key);
-      },480);
     },true);
-    for (const event of ['pointerup','pointermove','pointercancel','dragstart'])
-      doc.addEventListener(event,()=>clearTimeout(touchTimer));
     doc.addEventListener('contextmenu',event=>{
       if (event.target.closest(controls)) event.preventDefault();
     });
     doc.addEventListener('dragstart',event=>{
       if (active || busy || arranging()) {event.preventDefault();return;}
-      hidePencil();
+
       dragging=event.target.closest('[data-item],[data-pos]');
       if (!dragging) {event.preventDefault();return;}
       event.dataTransfer.effectAllowed='move';
@@ -1019,6 +1395,16 @@
     doc.addEventListener('dragleave',event=>{if (!event.relatedTarget) unmark();});
   }
   function shortcut(event) {
+    if (event.key==='Enter' && !event.isComposing && event.target.matches?.('[data-test-key]')) {
+      event.preventDefault();
+      event.target.form.querySelector('button[type=submit]')?.click();
+      return;
+    }
+    if (event.key==='Escape' && gateView) {
+      event.preventDefault();
+      if (active) finish(false); else closeGate();
+      return;
+    }
     if (event.key==='Escape') {dragging=null;unmark();}
     if (event.key==='Escape' && arranging()) {event.preventDefault();selectMode(false);return;}
     if (event.isComposing || event.keyCode===229) return;
@@ -1039,7 +1425,7 @@
   window.visualViewport?.addEventListener('resize',position);
   window.visualViewport?.addEventListener('scroll',position);
   document.addEventListener('keydown',shortcut);
-  pencil.onclick=()=>{if (hover) edit(hover.el,hover.key);};
+
   $('home').onclick=()=>go('index');
   $('add').onclick=()=>openManager('insert');
   $('manage').onclick=()=>openManager('structure');
@@ -1053,6 +1439,7 @@
   };
   $('back').onclick=()=>task(async()=>{
     finish();
+    if (gateView) return closeGate();
     const previous=trail.at(-1);
     await load(previous.id,false,previous.scroll);
     trail.pop();

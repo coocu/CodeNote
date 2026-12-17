@@ -5,10 +5,11 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import BackgroundTasks, APIRouter, Depends, HTTPException, Path, Query, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+import homepage
 from ledger_mobile import full_admin
 from ledger_push import enqueue, wake
 from database import connect
@@ -109,9 +110,10 @@ def ledger_page(request: Request):
     session = ledger_session(request)
     if not session:
         return RedirectResponse("/?contact=ledger", status_code=303, headers=PRIVATE)
-    return templates.TemplateResponse(request=request, name="ledger.html", headers=PRIVATE, context={
-        "manager": session.ledger_manager, "today": today_kst().isoformat(),
-    })
+    html = templates.get_template("ledger.html").render(
+        request=request, manager=session.ledger_manager, today=today_kst().isoformat())
+    page = "ledger" if session.ledger_manager else "ledger_user"
+    return HTMLResponse(homepage.public_html(page, html), headers=PRIVATE)
 
 
 @router.get("/api/staff/ledger/{year}/{month}")

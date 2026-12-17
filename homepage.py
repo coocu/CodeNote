@@ -15,6 +15,7 @@ from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 import database
+import homepage_access as access
 
 PRIVATE = {"Cache-Control": "private, no-store", "X-Frame-Options": "DENY",
            "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex"}
@@ -22,6 +23,7 @@ MEDIA = "/homepage/images/"
 MAX_IMAGE = 8 * 1024 * 1024
 MAX_CHANGES = 2 * 1024 * 1024
 PAGES = {
+    "ledger": "가계부 · 전체관리자", "ledger_user": "가계부 · 일반",
     "index": "메인 화면", "recruit": "인재채용", "biketaja": "바이크타자",
     "cat_study": "고양이와 공부", "pocket_blackbox": "포켓 블랙박스",
     "appblock": "공신폰 앱", "recording": "예약 서비스", "attendance": "학원 출석 관리",
@@ -47,7 +49,7 @@ def safe_link(value):
 
 # Stable page identifiers are independent of their public URLs.
 BUILTINS = {k: k.replace("_", "-") for k in PAGES if k not in
-            {"index", "recruit", "store_materials", "staff_forensics_links"}}
+            {"index", "recruit", "store_materials", "staff_forensics_links", "ledger", "ledger_user"}}
 RESERVED = {"api", "admin", "staff", "homepage", "static", "download", "docs", "redoc",
             "health", "ledger", "recruit", "assets", "index", "openapi", "login", "robots", "sitemap"}
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$", max_length=64)]
@@ -74,6 +76,7 @@ class Arrangement(BaseModel):
 
 class Patch(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    gates: dict[Key, access.Gate] = Field(default_factory=dict, max_length=500)
     slug: Slug | None = None
     aliases: list[Slug] = Field(default_factory=list, max_length=100)
     name: str = Field(default="", max_length=100, pattern=r"^[^\x00]*$")
@@ -320,7 +323,7 @@ def _move(item, target, after):
         target.insert_before(item)
 
 
-def render(html, page, patch, editing=False, paths=None):
+def render(html, page, patch, editing=False, paths=None, protection=None):
     """Assign keys before inserting and moving items. Each popup has its own namespace."""
     fragment = page == "staff_forensics_links"
     if fragment:
@@ -328,6 +331,8 @@ def render(html, page, patch, editing=False, paths=None):
     doc = BeautifulSoup(html, "html.parser")
     fields = {}
     deleted = set(patch.deleted)
+    hidden_controls = []
+    controls = {}
     positions = {}
     domains = {}
     layout_needed = editing or patch.moves or patch.align or patch.widths or patch.arrangements
@@ -345,6 +350,17 @@ def render(html, page, patch, editing=False, paths=None):
                 if child.name not in SKIP:
                     visit(child, _key(page + "/" + child.get("data-material-label", "")))
             return
+        # Independent buttons aren't always list items. Keep their DOM nodes for
+        # event handlers, but hide the whole control instead of clearing its label.
+        if (tag.name in ("button", "a", "summary") or tag.get("role") == "button"
+                or tag.has_attr("data-modal-target") or tag.has_attr("data-recruit-modal-target")):
+            controls[key] = tag
+            if editing:
+                tag["data-control"] = key
+            if key in deleted:
+                hidden_controls.append(tag)
+                if editing:
+                    tag["data-removed"] = ""
         # No editing of authentication, form actions or protected download destinations.
         for attr in ("alt", "placeholder", "title", "aria-label"):
             if tag.has_attr(attr):
@@ -471,6 +487,16 @@ def render(html, page, patch, editing=False, paths=None):
                     node.decompose()
 
     visit(doc, _key(page))
+    # New links to an existing popup use its real site handler.
+    if page in ("index", "recruit"):
+        prefix = "data-modal-" if page == "index" else "data-recruit-modal-"
+        panels = {node[prefix + "panel"] for node in doc.select("[" + prefix + "panel]")}
+        for key, tag in controls.items():
+            href = patch.values.get(key + ".href", "")
+            if (tag.attrs is not None and href.startswith("#") and href[1:] in panels
+                    and not href[1:].startswith(("staff", "partner", "contact", "catalog", "ledger", "site-notice", "recruit-closed"))):
+                tag[prefix + "target"] = href[1:]
+                tag.attrs.pop("target", None)
     for move in patch.moves:
         item, target = positions.get(move.item), positions.get(move.target)
         if (item is None or target is None or not item.parent or not target.parent or
@@ -479,6 +505,9 @@ def render(html, page, patch, editing=False, paths=None):
         _move(item, target, move.after)
     for group in patch.arrangements:
         _arrange(doc, group, positions, domains, deleted)
+    for control in hidden_controls:
+        if control.parent is not None:
+            control["style"] = "display:none!important"
     if doc.head and (patch.added or patch.arrangements):
         style = doc.new_tag("style")
         style.string = EXTRA_CSS
@@ -493,6 +522,8 @@ def render(html, page, patch, editing=False, paths=None):
             url = urlsplit(link.get(attr, ""))
             if url.path in paths:
                 link[attr] = url._replace(path=paths[url.path]).geturl()
+    if protection and protection.entries:
+        protection.apply(doc, page, controls)
     if not editing:
         return doc.body.div.decode_contents() if fragment else str(doc)
     for unsafe in doc.select("script, iframe, object, embed, link[rel=preload], link[rel=preconnect]"):
@@ -527,9 +558,13 @@ def page_response(request, page, html):
     if request.url.path in paths:
         return RedirectResponse(request.url.replace(path=paths[request.url.path]), status_code=307,
                                 headers={"Cache-Control": "no-store"})
-    if page in pages or paths:
-        html = render(html, page, Patch.model_validate(pages.get(page, {})), paths=paths)
-    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+    protection = access.Access(request, pages)
+    blocked = protection.protect_page(page)
+    if blocked:
+        return blocked
+    if page in pages or paths or protection.entries:
+        html = render(html, page, Patch.model_validate(pages.get(page, {})), paths=paths, protection=protection)
+    return HTMLResponse(html, headers={"Cache-Control": "private, no-store" if protection.entries else "no-cache"})
 
 
 def public_html(page, html):
@@ -571,8 +606,14 @@ def save_changes(changes, images):
     return {"revision": str(revision)}
 
 
-def install(app, templates, guard, views):
+def install(app, templates, guard, views, check_auth, check_area, site_url):
     router = APIRouter(dependencies=[Depends(guard)], include_in_schema=False)
+
+    access.install(app, router, read_pages, check_auth)
+
+    @router.post("/api/homepage/try-login/{area}")
+    def try_login(area: str, entry: access.Entry):
+        return check_area(area, entry.code.strip())
 
     @router.get("/admin/homepage")
     def editor(request: Request):
@@ -589,7 +630,11 @@ def install(app, templates, guard, views):
     @router.post("/api/homepage/preview/{page}")
     def preview(request: Request, page: str, patch: Patch, response: Response):
         response.headers.update(PRIVATE)
-        if page == "staff_forensics_links":
+        if page in ("ledger", "ledger_user"):
+            from ledger import today_kst
+            html = templates.get_template("ledger.html").render(
+                request=request, manager=page == "ledger", today=today_kst().isoformat())
+        elif page == "staff_forensics_links":
             html = templates.get_template("staff_forensics_links.html").render()
         elif page == "store_materials":
             html = templates.get_template("store_materials.html").render(
@@ -605,12 +650,30 @@ def install(app, templates, guard, views):
         return render(html, page, patch, editing=True)
 
     @router.post("/api/homepage")
-    def save(response: Response, changes: str = Form(), files: list[UploadFile] = File(default=[])):
+    def save(request: Request, response: Response, changes: str = Form(), files: list[UploadFile] = File(default=[])):
         response.headers.update(PRIVATE)
         if len(files) > 30:
             raise HTTPException(413, "이미지는 한 번에 30장까지 저장할 수 있습니다.")
         try:
             draft = Changes.model_validate_json(changes)
+            # Resolve links after applying the complete draft (including new slugs).
+            paths = {path: key for key, path in BUILTINS.items()}
+            paths["recruit"] = "recruit"
+            for name, patch in draft.pages.items():
+                if patch.slug:
+                    paths.update({path: name for path in [patch.slug, *patch.aliases]})
+            for name, patch in draft.pages.items():
+                if not patch.gates:
+                    continue
+                source = preview(request, name, patch, response)["html"]
+                doc = BeautifulSoup(source, "html.parser")
+                controls = {tag["data-control"]: tag for tag in doc.select("[data-control]")}
+                for key, gate in patch.gates.items():
+                    tag = controls.get(key)
+                    target = tag and access.target(tag, name, paths, {request.url.hostname, urlsplit(site_url).hostname})
+                    if not target:
+                        raise ValueError("인증키를 설정한 버튼의 연결 주소를 확인해 주세요.")
+                    gate.target = target
             images = {}
             size = 0
             for file in files:

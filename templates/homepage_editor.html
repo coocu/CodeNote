@@ -4,9 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>홈페이지 수정 · 코드노트 관리자</title>
-  <link rel="stylesheet" href="/static/homepage-editor.css?v=2">
+  <link rel="stylesheet" href="/static/homepage-editor.css?v=4">
   <script type="application/json" id="routes">{{ {"builtins": builtins, "reserved": reserved}|tojson }}</script>
-  <script src="/static/homepage-editor.js?v=2" defer></script>
+  <script src="/static/homepage-access.js?v=1" data-editor defer></script>
+  <script src="/static/homepage-editor.js?v=4" defer></script>
 </head>
 <body>
   <header>
@@ -34,7 +35,7 @@
         <option value="index/featured-apps">대표 앱</option>
         <option value="index/academy-management">학원 관리</option>
         <option value="index/kiosk-management">키오스크</option>
-        {% for key, name in pages.items() if key not in ('index','recruit','staff_forensics_links','store_materials') %}
+        {% for key, name in pages.items() if key not in ('index','recruit','staff_forensics_links','store_materials','ledger','ledger_user') %}
         <option value="{{ key }}">{{ name }}</option>
         {% endfor %}
       </optgroup>
@@ -55,6 +56,8 @@
         <option value="index/contact-admin-notice">공지 설정</option>
         <option value="index/contact-admin-recruit">인재채용 설정</option>
         <option value="index/ledger-auth">가계부 인증</option>
+        <option value="ledger">가계부 · 전체관리자</option>
+        <option value="ledger_user">가계부 · 일반</option>
         <option value="index/catalog-auth">인증키 관리 인증</option>
         <option value="index/catalog-home">인증키 관리</option>
       </optgroup>
@@ -96,9 +99,6 @@
     <button id="ungroup" hidden>묶음 풀기</button><button id="align-apply" class="primary" disabled>적용</button>
     <button id="align-end" class="close" aria-label="정렬 종료">×</button>
   </div>
-  <button id="pencil" hidden title="버튼 문구 수정" aria-label="버튼 문구 수정">
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm10-10 4 4"/></svg>
-  </button>
   <div id="editor" hidden role="group" aria-label="선택한 항목 수정"></div>
   <dialog id="manager" aria-labelledby="manager-title">
     <div class="line">
