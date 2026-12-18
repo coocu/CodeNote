@@ -29,7 +29,7 @@ PAGES = {
     "ledger": "가계부 · 전체관리자", "ledger_user": "가계부 · 일반",
     "index": "메인 화면", "recruit": "인재채용", "biketaja": "바이크타자",
     "cat_study": "고양이와 공부", "pocket_blackbox": "포켓 블랙박스",
-    "appblock": "공신폰 앱", "recording": "예약 서비스", "attendance": "학원 출석 관리",
+    "appblock": "공신폰 앱", "recording": "뮤싱크 연습실 예약", "attendance": "학원 출석 관리",
     "local_kiosk": "음식점 로컬 키오스크", "kiosk_system": "대기표 키오스크",
     "memo_print": "메모프린트", "ble_call_system": "BLE 대기 시스템",
     "store_materials": "매장 자료", "staff_forensics_links": "포렌식 자료 · 다운로드 목록",
@@ -615,7 +615,8 @@ def editor_styles():
     # across every screen in an editing session. No client-controlled paths.
     root = Path(__file__).resolve().parent / "static"
     names = ("style.css", "key-catalog.css", "store_materials.css", "ledger.css",
-             "css/local-kiosk.css", "css/biketaja.css", "css/project-gallery.css", "css/catstudy.css")
+             "css/local-kiosk.css", "css/biketaja.css", "css/project-gallery.css", "css/catstudy.css",
+             "css/musync.css")
     return {"/static/" + name: (root / name).read_text(encoding="utf-8") for name in names}
 
 

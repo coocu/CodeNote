@@ -205,6 +205,12 @@
 .ms-mode { display: none; grid-column: 1 / -1; padding-top: 22px; }
 #ms-60:checked ~ .ms-hour, #ms-30:checked ~ .ms-half,
 #ms-10:checked ~ .ms-short, #ms-period:checked ~ .ms-lesson { display: block; }
+/* In the homepage editor clicks edit labels, so expose all four examples. */
+.ms-modes label[data-cne] ~ .ms-mode { display: block; }
+@media (min-width: 761px) {
+  .ms-booking:has(.ms-modes label[data-cne]) { grid-template-columns: 1fr; }
+  .ms-modes label[data-cne] ~ .ms-mode { grid-column: span 2; padding-inline: 12px; }
+}
 .ms-mode > strong { font-size: 14px; }
 .ms-mode > b { display: block; margin: 16px 0 4px; color: var(--ms-blue); font-size: 18px; }
 .ms-mode p, .ms-quota p { font-size: 15px; }
@@ -275,15 +281,27 @@
 .ms-more details p:last-child { padding-bottom: 22px; }
 .ms-back { display: inline-block; margin-top: 24px; text-underline-offset: 5px; color: var(--ms-blue); font-weight: 700; }
 
-/* Keep original screenshots available without presenting them as current UI. */
+/* The editor selects the photo and its label separately inside a single link. */
 .ms-page .ms-section .screenshot-grid.two { margin-top: 22px; }
+.ms-page .ms-section .screenshot-grid.ms-app-gallery { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.ms-journal { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 24px; }
+.ms-journal > :not(figure) { grid-column: 1 / -1; }
+.ms-journal > figure, .ms-mode > figure { margin-top: 18px; }
 .ms-page .ms-section .screenshot-card {
-  position: relative;
-  display: grid;
+  padding: 0;
+  border: none;
+  background: transparent;
+  overflow: visible;
+}
+.ms-page .screenshot-card .pg-image-link {
+  display: flex;
   align-items: center;
-  grid-template-columns: 70px 1fr;
   gap: 17px;
   padding: 12px 16px;
+  min-height: 96px;
+  height: 100%;
+  color: var(--ms-ink);
+  text-decoration: none;
   background: #fff;
   border: 1px solid var(--ms-line);
   border-radius: 14px;
@@ -291,18 +309,18 @@
 .ms-page .ms-section .wide-shot { max-width: 510px; margin-top: 22px; }
 .ms-page .ms-section .screenshot-card img {
   display: block;
-  width: 70px;
+  width: 102px;
   height: 70px;
-  object-fit: cover;
-  object-position: top;
+  object-fit: contain;
+  object-position: center;
+  background: #f4f6fb;
+  border: 1px solid var(--ms-line);
   border-radius: 7px;
 }
-.ms-page .ms-section .wide-shot img { object-position: left top; }
-.ms-page .screenshot-card .pg-image-link::after { content: ''; position: absolute; inset: 0; }
-.ms-page .screenshot-card:focus-within { outline: 3px solid var(--ms-blue); }
-.ms-page .screenshot-card:hover { border-color: #94a7e2; }
-.ms-page .ms-section .screenshot-card figcaption { padding: 0; gap: 1px; }
-.ms-page .ms-section .screenshot-card figcaption span { color: var(--ms-blue); font-size: 14px; font-weight: 600; }
+.ms-page .screenshot-card .pg-image-link:focus-visible { outline: 3px solid var(--ms-blue); outline-offset: 2px; }
+.ms-page .screenshot-card .pg-image-link:hover { border-color: #94a7e2; color: var(--ms-blue); }
+.ms-preview-copy { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.ms-preview-copy small { color: var(--ms-blue); font-size: 14px; font-weight: 600; }
 .ms-page .pg-related { margin: 0; }
 .ms-page .pg-related-grid { grid-template-columns: minmax(0,1fr); }
 .ms-page .pg-related .pg-project-tile { display: grid; grid-template-columns: 32% 1fr; }
@@ -325,6 +343,10 @@
   .ms-booking, .ms-pair, .ms-setup, .ms-allowance { gap: 18px; }
   .ms-pair article { padding: 20px; }
 }
+@media (min-width: 761px) and (max-width: 960px) {
+  .ms-page .ms-section .ms-app-gallery .screenshot-card img { width: 64px; }
+  .ms-page .ms-app-gallery .pg-image-link { gap: 12px; padding-inline: 12px; }
+}
 @media (max-width: 760px) {
   .ms-page .pg-topbar { padding: 15px 2px; }
   .ms-page .pg-hero-copy { padding: 34px 28px; }
@@ -346,9 +368,11 @@
   .ms-day li::before { top: 10px; left: -10px; }
   .ms-day li:last-child { border-color: transparent; padding-bottom: 0; }
   .ms-day time { font-size: 20px; }
-  .ms-page .ms-section .screenshot-grid.two { gap: 10px; }
-  .ms-page .ms-section .screenshot-card { padding: 10px; gap: 12px; grid-template-columns: 54px 1fr; }
-  .ms-page .ms-section .screenshot-card img { height: 58px; width: 54px; }
+  .ms-page .ms-section .screenshot-grid.two, .ms-journal { column-gap: 10px; }
+  .ms-page .ms-section .screenshot-grid.two { row-gap: 10px; }
+  .ms-page .ms-section .screenshot-grid.ms-app-gallery { grid-template-columns: 1fr; }
+  .ms-page .screenshot-card .pg-image-link { padding: 10px; gap: 12px; min-height: 80px; }
+  .ms-page .ms-section .screenshot-card img { height: 58px; width: 84px; }
   .ms-page .ms-section .wide-shot { max-width: none; }
 }
 @media (max-width: 580px) {
@@ -385,10 +409,8 @@
   .ms-example, .ms-quota { padding: 18px; border-radius: 16px; }
   .ms-example legend { font-size: 18px; }
   .ms-modes label, .ms-slots span { font-size: 13px; }
-  .ms-page .ms-section .screenshot-grid.two { grid-template-columns: 1fr; }
-  .ms-page .ms-section .screenshot-card img { height: 54px; }
-  .ms-page .ms-section .screenshot-card figcaption strong { font-size: 15px; }
-  .ms-page .ms-section .screenshot-card figcaption span { font-size: 13px; }
+  .ms-page .ms-section .screenshot-grid.two, .ms-journal { grid-template-columns: 1fr; }
+  .ms-journal > figure + figure { margin-top: 10px; }
   .ms-table thead th:not(:last-child) { width: 22%; }
   .ms-roles thead th:first-child { width: 46%; }
   .ms-roles thead th:nth-child(2) { width: 27%; }
