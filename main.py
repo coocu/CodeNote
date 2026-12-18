@@ -287,7 +287,7 @@ def appblock(request: Request):
     )
 
 
-# 예약 서비스 시스템 사용 안내
+# 뮤싱크 연습실 예약 안내
 @app.get("/recording", response_class=HTMLResponse)
 def recording(request: Request):
     return _content_page(
@@ -295,7 +295,7 @@ def recording(request: Request):
         name="recording.html",
         context={
             "request": request,
-            "title": "예약 서비스 시스템 | CodeNote"
+            "title": "뮤싱크 | 학교·학원 음악실 및 연습실 예약 시스템 | CodeNote"
         }
     )
 
