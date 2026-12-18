@@ -1,7 +1,7 @@
 {% macro preview(file, title, screen, style="") -%}
   {% set src = "/static/images/recording/" ~ file -%}
   <figure class="screenshot-card{% if style %} {{ style }}{% endif %}">
-    <a class="pg-image-link" href="{{ src }}" target="_blank" rel="noopener noreferrer">
+    <a class="pg-image-link" href="{{ src }}">
       <img alt="{{ title }} 화면" loading="lazy" decoding="async" src="{{ src }}"/>
       <span class="ms-preview-copy"><strong>{{ title }}</strong><small>{{ screen }}화면 미리보기</small></span>
     </a>
@@ -23,7 +23,8 @@
   <link rel="canonical" href="https://codenote-5gc4.onrender.com/recording"/>
   <link rel="stylesheet" href="/static/style.css?v=6"/>
   <link rel="stylesheet" href="/static/css/project-gallery.css?v=20261114-align2"/>
-  <link rel="stylesheet" href="/static/css/musync.css?v=20261218-3"/>
+  <link rel="stylesheet" href="/static/css/musync.css?v=20261218-4"/>
+  <script src="/static/js/musync-preview.js?v=20261218" defer></script>
 </head>
 <body class="detail-body pg-detail ms-page">
 <div class="container detail-container recording-page pg-container">
@@ -353,5 +354,18 @@
   <section aria-label="함께 살펴볼 프로젝트" class="pg-related"><h2>함께 살펴볼 서비스</h2><div class="pg-related-grid"><a class="project-card pg-project-tile" href="/attendance"><div class="pg-tile-image"><img alt="" decoding="async" height="941" loading="lazy" sizes="(max-width:620px) 90vw, 460px" src="/static/images/projects/attendance-640.webp" srcset="/static/images/projects/attendance-640.webp 640w, /static/images/projects/attendance.webp 1672w" width="1672"/><span class="pg-tile-label">EVERY ARRIVAL, CONNECTED</span></div><div class="pg-tile-copy"><h3>학원 출석 관리 시스템</h3><p>NFC·출석번호·Android 얼굴인식부터 학부모 통합 확인과 공지까지 한 흐름으로 관리하세요.</p><div class="card-badges"><span>다중 학원</span><span>입실·퇴실 알림</span><span>학부모 통합 확인</span></div><strong class="card-link">자세히 보기 <span aria-hidden="true">↗</span></strong></div></a></div></section>
   <footer class="pg-footer"><a href="/#academy-management">← 학원관리 시스템</a><a href="/">CodeNote 메인으로</a></footer>
 </div>
+<template id="ms-preview-template">
+  <dialog class="ms-viewer" aria-labelledby="ms-viewer-title">
+    <div class="ms-viewer-toolbar">
+      <strong id="ms-viewer-title"></strong>
+      <button type="button" class="ms-viewer-zoom">확대</button>
+      <button type="button" class="ms-viewer-close" autofocus>닫기</button>
+    </div>
+    <div class="ms-viewer-panel" tabindex="0">
+      <img alt=""/>
+      <p role="alert" hidden>사진을 불러오지 못했습니다.</p>
+    </div>
+  </dialog>
+</template>
 </body>
 </html>

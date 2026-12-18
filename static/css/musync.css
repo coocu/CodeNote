@@ -335,6 +335,79 @@
   font-weight: 600;
   text-wrap: balance;
 }
+
+html:has(.ms-viewer[open]) { overflow: hidden; scrollbar-gutter: stable; }
+.ms-viewer {
+  --viewer-width: 1040px;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(var(--viewer-width), 100% - 24px);
+  max-width: none;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  border: 0;
+  border-radius: 18px;
+  color: var(--ms-ink);
+  background: #fff;
+  box-shadow: 0 18px 64px #07102840;
+}
+.ms-viewer[open] { display: flex; flex-direction: column; }
+.ms-viewer-phone { --viewer-width: 460px; }
+.ms-viewer::backdrop { background: rgb(12 23 46 / 64%); }
+.ms-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  padding: 10px 12px 10px 18px;
+  border-bottom: 1px solid var(--ms-line);
+}
+.ms-viewer-toolbar strong {
+  flex: 1;
+  font-size: clamp(15px, 2vw, 18px);
+  line-height: 1.35;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.ms-viewer-toolbar button {
+  flex: none;
+  min-width: 56px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ms-viewer-zoom { color: var(--ms-blue); background: var(--ms-tint); }
+.ms-viewer-close { color: #fff; background: var(--ms-blue); }
+.ms-viewer button:focus-visible { outline: 3px solid #74a2fa; outline-offset: 2px; }
+.ms-viewer-panel {
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #f4f6fb;
+  text-align: center;
+}
+.ms-viewer-panel img:not([hidden]) {
+  display: block;
+  margin: auto;
+  max-width: 100%;
+  max-height: calc(100vh - 110px);
+  max-height: calc(100dvh - 110px);
+  cursor: zoom-in;
+}
+.ms-viewer.is-zoomed img:not([hidden]) {
+  min-width: 100%;
+  max-width: none;
+  max-height: none;
+  cursor: zoom-out;
+}
+
 .ms-page .pg-related { margin: 0; }
 .ms-page .pg-related-grid { grid-template-columns: minmax(0,1fr); }
 .ms-page .pg-related .pg-project-tile { display: grid; grid-template-columns: 32% 1fr; }
