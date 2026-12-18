@@ -319,8 +319,22 @@
 }
 .ms-page .screenshot-card .pg-image-link:focus-visible { outline: 3px solid var(--ms-blue); outline-offset: 2px; }
 .ms-page .screenshot-card .pg-image-link:hover { border-color: #94a7e2; color: var(--ms-blue); }
-.ms-preview-copy { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-.ms-preview-copy small { color: var(--ms-blue); font-size: 14px; font-weight: 600; }
+.ms-preview-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.4;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.ms-preview-copy small {
+  color: var(--ms-blue);
+  font-size: 14px;
+  font-weight: 600;
+  text-wrap: balance;
+}
 .ms-page .pg-related { margin: 0; }
 .ms-page .pg-related-grid { grid-template-columns: minmax(0,1fr); }
 .ms-page .pg-related .pg-project-tile { display: grid; grid-template-columns: 32% 1fr; }
@@ -373,6 +387,7 @@
   .ms-page .ms-section .screenshot-grid.ms-app-gallery { grid-template-columns: 1fr; }
   .ms-page .screenshot-card .pg-image-link { padding: 10px; gap: 12px; min-height: 80px; }
   .ms-page .ms-section .screenshot-card img { height: 58px; width: 84px; }
+  .ms-preview-copy { line-height: 1.25; }
   .ms-page .ms-section .wide-shot { max-width: none; }
 }
 @media (max-width: 580px) {

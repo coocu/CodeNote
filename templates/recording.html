@@ -1,9 +1,9 @@
-{% macro preview(file, title, style="") -%}
+{% macro preview(file, title, screen, style="") -%}
   {% set src = "/static/images/recording/" ~ file -%}
   <figure class="screenshot-card{% if style %} {{ style }}{% endif %}">
     <a class="pg-image-link" href="{{ src }}" target="_blank" rel="noopener noreferrer">
       <img alt="{{ title }} 화면" loading="lazy" decoding="async" src="{{ src }}"/>
-      <span class="ms-preview-copy"><strong>{{ title }}</strong><small>실제 앱 미리보기</small></span>
+      <span class="ms-preview-copy"><strong>{{ title }}</strong><small>{{ screen }}화면 미리보기</small></span>
     </a>
   </figure>
 {%- endmacro -%}
@@ -23,7 +23,7 @@
   <link rel="canonical" href="https://codenote-5gc4.onrender.com/recording"/>
   <link rel="stylesheet" href="/static/style.css?v=6"/>
   <link rel="stylesheet" href="/static/css/project-gallery.css?v=20261114-align2"/>
-  <link rel="stylesheet" href="/static/css/musync.css?v=20261218-2"/>
+  <link rel="stylesheet" href="/static/css/musync.css?v=20261218-3"/>
 </head>
 <body class="detail-body pg-detail ms-page">
 <div class="container detail-container recording-page pg-container">
@@ -110,28 +110,28 @@
             <div class="ms-slots" aria-hidden="true"><span>09시</span><span class="ms-chosen">10시</span><span>11시</span></div>
             <b>10:00~11:00 · 1시간</b>
             <p>오전 10시부터 한 시간 이용하려면 10시 한 칸을 고릅니다. 11시도 함께 고르면 낮 12시까지 한 건으로 예약됩니다.</p>
-            {{ preview("app_hour.png", "1시간 단위 예약", "phone-shot") }}
+            {{ preview("app_hour.png", "1시간 단위 예약", "이용자 예약", "phone-shot") }}
           </div>
           <div class="ms-mode ms-half">
             <strong>예약 시간</strong>
             <div class="ms-slots" aria-hidden="true"><span>10:00~10:30</span><span class="ms-chosen">10:30~11:00</span></div>
             <b>10:30~11:00 · 30분</b>
             <p>오전 10시를 펼쳐 뒤쪽 30분을 고릅니다. 두 구간이 모두 비어 있으면 <b>1시간 전체</b>로 한 번에 선택할 수 있습니다.</p>
-            {{ preview("app_half.png", "30분 단위 예약", "phone-shot") }}
+            {{ preview("app_half.png", "30분 단위 예약", "이용자 30분 예약", "phone-shot") }}
           </div>
           <div class="ms-mode ms-short">
             <strong>예약 시간</strong>
             <div class="ms-slots" aria-hidden="true"><span>10:00</span><span>10:10</span><span class="ms-chosen">10:20</span><span class="ms-chosen">10:30</span><span>10:40</span><span>10:50</span></div>
             <b>10:20~10:40 · 20분</b>
             <p>오전 10시를 펼쳐 10:20과 10:30 두 칸을 고르면 20분 동안 연습할 수 있습니다. 여섯 칸이 모두 비어 있으면 <b>1시간 전체</b>를 선택할 수 있습니다.</p>
-            {{ preview("app_short.png", "10분 단위 예약", "phone-shot") }}
+            {{ preview("app_short.png", "10분 단위 예약", "이용자 10분 예약", "phone-shot") }}
           </div>
           <div class="ms-mode ms-lesson">
             <strong>예약 교시</strong>
             <div class="ms-slots" aria-hidden="true"><span class="ms-chosen">1교시</span><span>2교시</span><span>3교시</span></div>
             <b>09:00~10:30 · 1교시</b>
             <p>교시를 선택하면 수업 시작부터 끝까지 한 번에 예약됩니다. 하루 한 교시만 이용할 수 있어도 90분 수업 전체를 예약할 수 있습니다.</p>
-            {{ preview("app_period.png", "교시별 예약", "phone-shot") }}
+            {{ preview("app_period.png", "교시별 예약", "이용자 교시 선택", "phone-shot") }}
           </div>
         </div>
       </fieldset>
@@ -143,9 +143,9 @@
         <p>이동 가능한 연습실을 선택하면 종료 시각은 그대로 유지됩니다. 일찍 마쳤다면 <b>이용 종료</b>에서 사유를 입력하세요. 종료한 시각까지 이용한 것으로 기록됩니다.</p></article>
     </div>
     <div class="screenshot-grid two ms-app-gallery">
-      {{ preview("app_login.jpg", "이용자 로그인", "phone-shot") }}
-      {{ preview("app_my_reservation.jpg", "내 예약", "phone-shot") }}
-      {{ preview("app_rooms.png", "연습실 목록", "phone-shot") }}
+      {{ preview("app_login.jpg", "이용자 로그인", "로그인", "phone-shot") }}
+      {{ preview("app_my_reservation.jpg", "내 예약", "예약 변경·취소", "phone-shot") }}
+      {{ preview("app_rooms.png", "연습실 목록", "연습실 선택", "phone-shot") }}
     </div>
   </section>
 
@@ -178,10 +178,10 @@
       <div><dt>휴무와 점검</dt><dd>정기 휴무는 운영일에서 제외합니다. 하루 행사나 악기 조율은 <b>예약불가 지정</b>에서 날짜와 구간을 선택하고 사유를 남깁니다. 장기간 닫을 방은 <b>일시중지</b>하고 점검을 마치면 <b>사용재개</b>를 누르세요.</dd></div>
     </dl>
     <div class="screenshot-grid two">
-      {{ preview("admin_room_management.jpg", "연습실 관리") }}
-      {{ preview("admin_member_management.jpg", "이용자 관리") }}
-      {{ preview("admin_period.jpg", "교시별 시간 설정") }}
-      {{ preview("admin_category.jpg", "카테고리 관리") }}
+      {{ preview("admin_room_management.jpg", "연습실 관리", "메인관리자 연습실 등록") }}
+      {{ preview("admin_member_management.jpg", "이용자 관리", "메인관리자 이용자 등록") }}
+      {{ preview("admin_period.jpg", "교시별 시간 설정", "메인관리자 교시 설정") }}
+      {{ preview("admin_category.jpg", "카테고리 관리", "메인관리자 카테고리 편집") }}
     </div>
   </section>
 
@@ -200,7 +200,7 @@
     <div class="ms-allowance">
       <div>
         <h3>예약권과 취소권을 쓰려면</h3>
-        <p>기본적으로 <b>추가기능 사용</b>은 꺼져 있습니다. 이용자별로 이 항목을 켜고 <b>추가기능</b>에서 예약권과 취소권의 일·주·월 한도를 따로 입력하세요.</p>
+        <p>기본적으로 <b>추가기능 사용</b>은 꺼져 있습니다. 메인관리자와 서브관리자 모두 이용자별로 이 항목을 켜고 <b>추가기능</b>에서 예약권과 취소권의 일·주·월 한도를 설정할 수 있습니다.</p>
         <p>일반예약과 사전예약은 같은 예약권을 씁니다. 이어진 시간은 한 건, 떨어진 두 구간은 두 건입니다. 교시별 예약은 한 교시당 한 건입니다.</p>
         <p>신규 이용자는 <b>설정 적용 → 이용자 등록</b>, 등록된 이용자는 <b>설정 저장</b>을 누릅니다. 다른 항목도 바꿨다면 <b>수정 저장</b>까지 눌러 주세요.</p>
       </div>
@@ -233,16 +233,16 @@
       </details>
     </div>
     <div class="screenshot-grid two">
-      {{ preview("admin_edit.jpg", "이용자 수정") }}
-      {{ preview("admin_limits.jpg", "예약권·취소권 설정") }}
+      {{ preview("admin_edit.jpg", "이용자 수정", "메인관리자 이용자 정보 수정") }}
+      {{ preview("admin_limits.jpg", "예약권·취소권 설정", "서브관리자 이용권 설정") }}
     </div>
   </section>
 
   <section class="ms-section" id="pg-section-0-2">
     <div class="ms-heading">
-      <span>기관 관리자</span>
+      <span>메인관리자 · 서브관리자</span>
       <h2>오늘의 예약과 연습실별 빈 시간 확인</h2>
-      <p>뮤싱크 앱과 관리자 웹에서 같은 기관을 선택하면 예약 접수, 일정 변경, 이용 기록 확인을 이어서 할 수 있습니다.</p>
+      <p>메인관리자와 서브관리자 모두 이용자를 대신해 예약을 등록·변경·취소할 수 있습니다. 앱과 관리자 웹에서 같은 기관을 선택하면 동일한 예약 내역을 확인할 수 있습니다.</p>
     </div>
     <dl class="ms-list">
       <div><dt>예약현황</dt><dd>오늘 예약이 먼저 보입니다. 달력에서 시작일과 종료일을 고르고 카테고리, 이용자 이름, 전화번호 끝 네 자리로 좁혀 보세요. <b>오늘</b>은 날짜만 오늘로, <b>전체</b>는 기간과 검색 조건을 모두 초기화합니다. 취소나 이용 중 종료한 기록은 상태별로 사유를 확인할 수 있습니다.</dd></div>
@@ -252,8 +252,8 @@
     <div class="ms-pair">
       <article><h3>이용자 대신 예약하기</h3>
         <p><b>이용자 관리 → 예약</b>에서 날짜, 방, 연속된 시간 또는 한 교시를 선택합니다. 사전예약이 열리기 전에도 등록할 수 있습니다. 시간·교시 한도를 넘기려면 로그인한 관리자의 비밀번호로 해당 건을 승인합니다.</p></article>
-      <article><h3>예약 변경과 대리 취소</h3>
-        <p><b>예약현황</b>에서 대상 일정을 찾아 <b>수정</b> 또는 <b>취소</b>를 누릅니다. 대리 예약과 취소는 이용권이 없어도 가능하며 횟수를 차감하지 않습니다. 관리자가 취소한 경우 이용자가 쓴 예약권은 자동 반환되지 않습니다.</p></article>
+      <article><h3>예약 변경·취소하기</h3>
+        <p><b>예약현황</b>에서 대상 일정을 찾아 <b>수정</b> 또는 <b>취소</b>를 누릅니다. 관리자가 예약하거나 취소할 때는 이용권이 필요 없고 횟수도 차감되지 않습니다. 관리자가 취소해도 이용자가 쓴 예약권은 자동으로 돌아오지 않습니다.</p></article>
     </div>
     <div class="ms-table ms-roles">
       <table>
@@ -262,7 +262,7 @@
         <tbody>
           <tr><th scope="row">이용자 등록과 최초 카테고리 지정</th><td>가능</td><td>가능</td></tr>
           <tr><th scope="row">추가예약 가능, 예약 불가, 이용권 설정</th><td>가능</td><td>가능</td></tr>
-          <tr><th scope="row">대리 예약·변경·취소, 현황 조회, 일지 관리</th><td>가능</td><td>가능</td></tr>
+          <tr><th scope="row">이용자 예약·변경·취소, 현황 조회, 일지 관리</th><td>가능</td><td>가능</td></tr>
           <tr><th scope="row">등록한 이름, 전화번호 끝 네 자리, 시간·교시 한도 변경</th><td>가능</td><td>불가</td></tr>
           <tr><th scope="row">카테고리 변경, 반 이동, 이용자 삭제</th><td>가능</td><td>불가</td></tr>
           <tr><th scope="row">연습실 설정, 서브관리자 등록, 백업·복원</th><td>가능</td><td>불가</td></tr>
@@ -281,10 +281,10 @@
       </details>
     </div>
     <div class="screenshot-grid two">
-      {{ preview("admin_room_status.jpg", "연습실 현황") }}
-      {{ preview("admin_usage.jpg", "월별 이용현황") }}
-      {{ preview("admin_reservations.jpg", "예약현황") }}
-      {{ preview("admin_proxy.jpg", "대리 예약") }}
+      {{ preview("admin_room_status.jpg", "연습실 현황", "서브관리자 빈 시간 조회") }}
+      {{ preview("admin_usage.jpg", "월별 이용현황", "서브관리자 월별 이용 순위") }}
+      {{ preview("admin_reservations.jpg", "예약현황", "서브관리자 예약 내역 조회") }}
+      {{ preview("admin_proxy.jpg", "이용자 예약", "서브관리자 예약") }}
     </div>
   </section>
 
@@ -301,10 +301,10 @@
     </ol>
     <dl class="ms-list">
       <div><dt>이용자 앱</dt><dd>책 모양 아이콘으로 <b>연습일지</b>를 열면 날짜별 기록과 누적 연습 시간을 볼 수 있습니다. 안내를 닫았다면 <b>작성하지 않은 연습일지</b>에서 해당 예약을 찾아 작성하세요. 저장한 내용의 수정은 기관 관리자에게 요청합니다.</dd></div>
-      <div><dt>기관 관리자</dt><dd><b>연습일지체크</b>에서 카테고리와 이름으로 이용자를 찾아 누적 시간과 미작성 건수를 확인합니다. <b>종료된 예약에서 등록</b>으로 대신 작성할 수 있습니다. 예약이 없었던 연습만 <b>날짜/시간 직접 등록</b>을 이용해야 시간이 중복되지 않습니다.</dd></div>
+      <div><dt>메인관리자 · 서브관리자</dt><dd><b>연습일지체크</b>에서 카테고리와 이름으로 이용자를 찾아 누적 시간과 미작성 건수를 확인합니다. <b>종료된 예약에서 등록</b>으로 대신 작성할 수 있습니다. 예약이 없었던 연습만 <b>날짜/시간 직접 등록</b>을 이용해야 시간이 중복되지 않습니다.</dd></div>
     </dl>
-    {{ preview("admin_practice.jpg", "연습일지체크") }}
-    {{ preview("app_journal.png", "연습일지", "phone-shot") }}
+    {{ preview("admin_practice.jpg", "연습일지체크", "서브관리자 연습일지 확인") }}
+    {{ preview("app_journal.png", "연습일지", "이용자 연습일지 조회", "phone-shot") }}
   </section>
 
   <section class="ms-section" id="pg-section-0-4">
@@ -320,7 +320,7 @@
         <p>현재 자료를 먼저 별도로 백업하세요. <b>ZIP 복원</b>에서 해당 기관의 원본 파일을 압축을 풀지 않은 채 선택합니다. 파일명과 백업 일시를 확인한 뒤 <b>복원 확인</b>을 누릅니다.</p></article>
     </div>
     <p class="ms-warning"><strong>복원 전 확인</strong>복원하면 현재 기관의 운영 자료 전체가 백업 시점으로 바뀌어 이후 추가한 예약과 일지가 사라집니다. 기관명과 관리자 로그인 정보는 그대로 유지됩니다.</p>
-    {{ preview("admin_backup.jpg", "백업/복원", "wide-shot") }}
+    {{ preview("admin_backup.jpg", "백업/복원", "메인관리자 자료 백업·복원", "wide-shot") }}
   </section>
 
   <section class="ms-section" id="pg-section-0-5">
@@ -340,7 +340,7 @@
       </details>
       <details>
         <summary>예약 취소 버튼이 보이지 않거나 취소권이 없다고 나와요.</summary>
-        <p>직접 취소는 시작 전까지만 가능합니다. 취소권이 없다면 기관에 예약 날짜, 연습실, 시간을 알려 대리 취소를 요청하세요. 이미 이용 중이고 일찍 마치려면 <b>이용 종료</b>를 사용합니다.</p>
+        <p>직접 취소는 시작 전까지만 가능합니다. 취소권이 없다면 메인관리자나 서브관리자에게 예약 날짜, 연습실, 시간을 알려 취소를 요청하세요. 이미 이용 중이고 일찍 마치려면 <b>이용 종료</b>를 사용합니다.</p>
       </details>
       <details>
         <summary>예약 알림이 오지 않으면 어디를 확인하나요?</summary>
