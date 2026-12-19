@@ -1,0 +1,75 @@
+<section class="home-modal-panel staff-files-panel" data-modal-panel="{{ area }}-home" hidden>
+  <button class="back-mini" type="button" data-modal-target="staff-select">← 직원전용</button>
+  <div class="section-heading modal-heading">
+    <span class="step-number">CN</span>
+    <div><h2>{{ label }}</h2><p>자료실</p></div>
+  </div>
+  <div class="partner-tools" id="{{ area }}-tools" data-file-area="{{ area }}">
+    <nav class="staff-file-nav" id="{{ area }}-nav" aria-label="자료실 경로">
+      <div class="staff-file-path" id="{{ area }}-path">
+        <button type="button" class="staff-file-root staff-file-button" id="{{ area }}-root">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v11h5v-7h4v7h5V10"/></svg>최상위
+        </button>
+        <div class="staff-file-crumbs" id="{{ area }}-crumbs"></div>
+      </div>
+      <button type="button" class="staff-file-button" id="{{ area }}-up" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>상위 폴더
+      </button>
+      <button type="button" class="staff-file-refresh staff-file-button" id="{{ area }}-refresh" title="새로고침" aria-label="새로고침">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>
+      </button>
+    </nav>
+    <div class="staff-file-manager" id="{{ area }}-manager" data-file-manager hidden>
+      <div class="partner-actions">
+        <button type="button" class="admin-menu-button" id="{{ area }}-upload">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>파일 업로드
+        </button>
+        <button type="button" class="admin-menu-button" id="{{ area }}-upload-folder">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 20H3V4h7l3 3h8v13h-6M12 21V11m-4 4 4-4 4 4"/></svg>폴더 업로드
+        </button>
+        <button type="button" class="admin-menu-button" id="{{ area }}-new-folder" aria-expanded="false" aria-controls="{{ area }}-folder-form">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20V4h7l3 3h8v13zM12 11v6m-3-3h6"/></svg>새 폴더
+        </button>
+      </div>
+      <input id="{{ area }}-picker" type="file" multiple hidden>
+      <input id="{{ area }}-folder-picker" type="file" webkitdirectory multiple hidden>
+      <form class="staff-file-folder-form" id="{{ area }}-folder-form" hidden>
+        <input type="text" class="staff-file-folder-name" id="{{ area }}-folder-name" placeholder="폴더 이름" aria-label="폴더 이름" required autocomplete="off">
+        <button type="submit" class="staff-file-button">만들기</button>
+        <button type="button" class="staff-file-button" id="{{ area }}-folder-cancel">취소</button>
+      </form>
+      <div class="partner-drop" id="{{ area }}-drop">파일이나 폴더를 여기에 끌어다 놓으세요.</div>
+    </div>
+    <div class="staff-file-progress" id="{{ area }}-progress" hidden>
+      <span class="staff-file-transfer" id="{{ area }}-transfer"></span><strong class="staff-file-percent" id="{{ area }}-percent"></strong>
+      <progress class="staff-file-meter" id="{{ area }}-meter" max="100" aria-labelledby="{{ area }}-transfer"></progress>
+    </div>
+    <p class="partner-feedback" id="{{ area }}-feedback" role="status" aria-live="polite"></p>
+    <button type="button" class="staff-file-retry admin-popup-button" id="{{ area }}-retry" hidden>목록 다시 불러오기</button>
+    <div class="staff-file-browser" id="{{ area }}-files">
+      <div class="staff-file-toolbar" id="{{ area }}-toolbar">
+        <label><input type="checkbox" id="{{ area }}-all" disabled>전체 선택 <small class="staff-file-count" id="{{ area }}-count"></small></label>
+        <button type="button" class="staff-file-download staff-file-button" id="{{ area }}-download" title="폴더나 여러 파일은 ZIP 파일로 다운로드됩니다." disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>선택 다운로드
+        </button>
+        <button type="button" class="staff-file-delete staff-file-button" id="{{ area }}-delete" data-file-manager hidden disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>삭제
+        </button>
+      </div>
+      <div class="staff-file-list" id="{{ area }}-list"></div>
+      <p class="staff-file-empty" id="{{ area }}-empty" hidden>이 폴더에 등록된 자료가 없습니다.</p>
+    </div>
+    <template id="{{ area }}-row">
+      <div class="staff-file-row">
+        <label><input type="checkbox"></label>
+        <button type="button">
+          <svg viewBox="0 0 24 24" class="staff-file-folder-icon" aria-hidden="true"><path d="M2 20V4h8l3 3h9v13zM2 10h20"/></svg>
+          <svg viewBox="0 0 24 24" class="staff-file-icon" aria-hidden="true"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 12h6m-6 4h4"/></svg>
+          <span><bdi></bdi><small></small></span>
+          <span class="staff-file-open">열기<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>
+          <span class="staff-file-save">다운로드<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v13m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></span>
+        </button>
+      </div>
+    </template>
+  </div>
+</section>

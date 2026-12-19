@@ -18,13 +18,15 @@ from starlette.concurrency import run_in_threadpool
 import database
 import homepage
 from key_catalog import Product
+from partner_files import CHUNK_SIZE, MAX_DEPTH, filename_for_upload
 from staff_sessions import CATALOG_SESSION_COOKIE, require_catalog
 
 router = APIRouter(prefix="/api/key-catalog", dependencies=[Depends(require_catalog)])
 PRIVATE = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 KST = timezone(timedelta(hours=9))
 LEGACY_FORMAT = "codenote-postgresql-v1"
-FORMAT = "codenote-postgresql-v2"
+V2_FORMAT = "codenote-postgresql-v2"
+FORMAT = "codenote-postgresql-v3"
 BLOCK = 1024 * 1024
 MAX_ARCHIVE = 16 * 1024 ** 3
 # Fixed, dependency-ordered list. Names in an uploaded ZIP never become SQL identifiers.
@@ -39,11 +41,19 @@ LEGACY_TABLES = {
     "codenote_ledger_devices": "id platform token environment proof session_id",
     "codenote_ledger_notifications": "event_id device_id month operation attempts due_at",
 }
-TABLES = {
+V2_TABLES = {
     **LEGACY_TABLES,
     "codenote_homepage": "id revision pages",
     "codenote_homepage_images": "id mime content",
 }
+FILE_COLUMNS = "id parent_id filename is_folder size_bytes uploaded_at"
+TABLES = {
+    **V2_TABLES,
+    "codenote_partner_files": FILE_COLUMNS,
+    "codenote_phone_files": FILE_COLUMNS,
+    "codenote_phone_chunks": "file_id part content",
+}
+SCHEMAS = {LEGACY_FORMAT: LEGACY_TABLES, V2_FORMAT: V2_TABLES, FORMAT: TABLES}
 
 
 def _member(table):
@@ -65,8 +75,8 @@ def _check_schema(db):
         raise HTTPException(409, "현재 DB의 테이블 구성이 백업 형식과 다릅니다.")
 
 
-def _copy_command(table, exporting):
-    columns = sql.SQL(", ").join(map(sql.Identifier, TABLES[table].split()))
+def _copy_command(table, fields, exporting):
+    columns = sql.SQL(", ").join(map(sql.Identifier, fields.split()))
     direction = sql.SQL("TO STDOUT" if exporting else "FROM STDIN")
     return sql.SQL("COPY {} ({}) {} (FORMAT BINARY)").format(sql.Identifier(table), columns, direction)
 
@@ -90,7 +100,7 @@ def export_zip(output):
         for table, columns in TABLES.items():
             digest = hashlib.sha256()
             with archive.open(_member(table), "w", force_zip64=True) as dest, db.cursor() as cursor:
-                with cursor.copy(_copy_command(table, True)) as blocks:
+                with cursor.copy(_copy_command(table, columns, exporting=True)) as blocks:
                     for block in blocks:
                         total += len(block)
                         if total > MAX_ARCHIVE:
@@ -126,16 +136,16 @@ def _invalid():
 def inspect_zip(source):
     with ZipFile(source) as archive:
         entries = archive.infolist()
-        if len(entries) not in (len(TABLES) + 1, len(LEGACY_TABLES) + 1):
+        if len(entries) not in {len(schema) + 1 for schema in SCHEMAS.values()}:
             _invalid()
         if any(i.flag_bits & 1 or i.compress_type != ZIP_DEFLATED for i in entries):
             _invalid()
         if archive.getinfo("manifest.json").file_size > 65536 or sum(i.file_size for i in entries) > MAX_ARCHIVE + 65536:
             _invalid()
         data = json.loads(archive.read("manifest.json"))
-        if not isinstance(data, dict) or data.get("format") not in (FORMAT, LEGACY_FORMAT):
+        if not isinstance(data, dict) or not isinstance(data.get("format"), str) or data["format"] not in SCHEMAS:
             _invalid()
-        schema = TABLES if data["format"] == FORMAT else LEGACY_TABLES
+        schema = SCHEMAS[data["format"]]
         expected = {"manifest.json", *map(_member, schema)}
         if len(entries) != len(expected) or set(archive.namelist()) != expected:
             _invalid()
@@ -156,21 +166,51 @@ def inspect_zip(source):
                 _invalid()
         if data["tables"]["codenote_site_state"]["rows"] != 1:
             _invalid()
-        if schema is TABLES and data["tables"]["codenote_homepage"]["rows"] != 1:
+        if "codenote_homepage" in schema and data["tables"]["codenote_homepage"]["rows"] != 1:
             _invalid()
-        return {"created": created.strftime("%Y-%m-%d %H:%M:%S"), "nextId": data["nextId"],
+        return {"format": data["format"], "created": created.strftime("%Y-%m-%d %H:%M:%S"),
+                "nextId": data["nextId"],
                 "counts": {name: info["rows"] for name, info in data["tables"].items()}}
 
 
-def _validate_data(db):
-    for item in db.execute("SELECT product FROM codenote_key_catalog").fetchall():
-        Product.model_validate(item["product"]).content()
-    bad_file = db.execute("""
-        SELECT f.id FROM codenote_partner_files f
-        LEFT JOIN codenote_partner_chunks c ON f.id = c.file_id
+def _validate_files(db, area):
+    files = sql.Identifier(f"codenote_{area}_files")
+    chunks = sql.Identifier(f"codenote_{area}_chunks")
+    # A cycle, a child of a file or an over-deep path cannot be reached from a root.
+    bad_path = db.execute(sql.SQL("""
+        WITH RECURSIVE tree AS (
+            SELECT id, is_folder, 1 AS depth FROM {files} WHERE parent_id IS NULL
+            UNION ALL
+            SELECT f.id, f.is_folder, t.depth + 1
+            FROM {files} f JOIN tree t ON t.id = f.parent_id
+            WHERE t.is_folder AND t.depth < %s
+        )
+        SELECT 1 FROM {files} f LEFT JOIN tree t ON t.id = f.id
+        WHERE t.id IS NULL OR (f.is_folder AND f.size_bytes <> 0)
+        UNION ALL
+        -- Older partner files may share a root name, but folders cannot.
+        SELECT 1 FROM {files} WHERE parent_id IS NULL
+        GROUP BY filename HAVING BOOL_OR(is_folder) AND COUNT(*) > 1
+        LIMIT 1
+    """).format(files=files), (MAX_DEPTH,)).fetchone()
+    if bad_path:
+        _invalid()
+    for row in db.execute(sql.SQL("SELECT filename FROM {}").format(files)).fetchall():
+        try:
+            name = filename_for_upload(row["filename"])
+        except HTTPException:
+            _invalid()
+        if name != row["filename"]:
+            _invalid()
+    # Each (file_id, part) is unique. Only the final part can be shorter than CHUNK_SIZE.
+    bad_file = db.execute(sql.SQL("""
+        SELECT f.id FROM {files} f
+        LEFT JOIN {chunks} c ON f.id = c.file_id
         GROUP BY f.id HAVING f.size_bytes <> COALESCE(SUM(octet_length(c.content)), 0)
-            OR COALESCE(MAX(c.part), -1) + 1 <> COUNT(c.part) LIMIT 1
-    """).fetchone()
+            OR BOOL_OR(octet_length(c.content) = 0 OR
+                       octet_length(c.content) <> LEAST(%s, f.size_bytes - c.part::bigint * %s))
+        LIMIT 1
+    """).format(files=files, chunks=chunks), (CHUNK_SIZE, CHUNK_SIZE)).fetchone()
     if bad_file:
         _invalid()
 
@@ -181,21 +221,26 @@ def restore_zip(source, preview):
         db.execute("SET LOCAL lock_timeout = '10s'")
         db.execute("SELECT pg_advisory_xact_lock(680549132)")
         _check_schema(db)
-        # Older backups have no homepage records. Keep both current tables intact.
-        schema = TABLES if "codenote_homepage" in preview["counts"] else LEGACY_TABLES
+        # Leave current data intact for features absent in older archives.
+        schema = SCHEMAS[preview["format"]]
         tables = sql.SQL(", ").join(map(sql.Identifier, schema))
         db.execute(sql.SQL("LOCK TABLE {} IN ACCESS EXCLUSIVE MODE").format(tables))
         next_id = max(_next_id(db), preview["nextId"])
         db.execute(sql.SQL("TRUNCATE TABLE {}").format(tables))
-        for table in schema:
+        # v1/v2 partner files omit parent_id and is_folder, so they default to root files.
+        for table, columns in schema.items():
             with archive.open(_member(table)) as src, db.cursor() as cursor:
-                with cursor.copy(_copy_command(table, False)) as target:
+                with cursor.copy(_copy_command(table, columns, exporting=False)) as target:
                     for chunk in iter(lambda: src.read(BLOCK), b""):
                         target.write(chunk)
             if _count(db, table) != preview["counts"][table]:
                 _invalid()
-        _validate_data(db)
-        if schema is TABLES:
+        for item in db.execute("SELECT product FROM codenote_key_catalog").fetchall():
+            Product.model_validate(item["product"]).content()
+        _validate_files(db, "partner")
+        if "codenote_phone_files" in schema:
+            _validate_files(db, "phone")
+        if "codenote_homepage" in schema:
             homepage.validate_restore(db)
         next_id = max(_next_id(db), next_id)
         db.execute(sql.SQL("ALTER TABLE codenote_key_catalog ALTER COLUMN id RESTART WITH {}")

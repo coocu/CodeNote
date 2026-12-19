@@ -374,10 +374,10 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
         href = tag.get("href", "")
         modal = tag.get("data-modal-target") or tag.get("data-recruit-modal-target")
         if tag.name in ("a", "button") and (new or (not fragment and not tag.find_parent(
-                attrs={"data-modal-panel": re.compile(r"^(staff|partner|catalog|ledger|contact|site-notice)")})
+                attrs={"data-modal-panel": re.compile(r"^(staff|phone|partner|catalog|ledger|contact|site-notice)")})
                 and ((href.startswith(("https://", "mailto:", "tel:")) and not tag.find("img"))
                      or href.split("#")[0] in PUBLIC_PATHS
-                     or (modal and not modal.startswith(("staff", "contact", "partner", "catalog", "ledger"))
+                     or (modal and not modal.startswith(("staff", "contact", "phone", "partner", "catalog", "ledger"))
                          and "back-mini" not in tag.get("class", []))))):
             original = ("#" + modal) if modal else href
             value = field(tag, key, "href", original)
@@ -425,7 +425,7 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
         if layout_needed:
             scope = tag.get("data-modal-panel") or tag.get("data-recruit-modal-panel") or scope
             in_main = in_main or kind == "section"
-            if in_main and not scope.startswith(("staff", "catalog", "partner", "ledger", "contact-admin")):
+            if in_main and not scope.startswith(("staff", "catalog", "phone", "partner", "ledger", "contact-admin")):
                 # Only content blocks can be repositioned. Never move form fields, modals or scripts.
                 if tag.name in ("p","img","h1","h2","h3","h4","article","section","nav","a","button","figure","ul","table") and (
                         tag.name != "section" or kind != "section") and not tag.find_parent(["form", "button", "table"]):
@@ -497,7 +497,7 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
         for key, tag in controls.items():
             href = patch.values.get(key + ".href", "")
             if (tag.attrs is not None and href.startswith("#") and href[1:] in panels
-                    and not href[1:].startswith(("staff", "partner", "contact", "catalog", "ledger", "site-notice", "recruit-closed"))):
+                    and not href[1:].startswith(("staff", "phone", "partner", "contact", "catalog", "ledger", "site-notice", "recruit-closed"))):
                 tag[prefix + "target"] = href[1:]
                 tag.attrs.pop("target", None)
     for move in patch.moves:
@@ -614,7 +614,7 @@ def editor_styles():
     # These files are the page templates' local stylesheets. Share one copy
     # across every screen in an editing session. No client-controlled paths.
     root = Path(__file__).resolve().parent / "static"
-    names = ("style.css", "key-catalog.css", "store_materials.css", "ledger.css",
+    names = ("style.css", "key-catalog.css", "staff-files.css", "store_materials.css", "ledger.css",
              "css/local-kiosk.css", "css/biketaja.css", "css/project-gallery.css", "css/catstudy.css",
              "css/musync.css")
     return {"/static/" + name: (root / name).read_text(encoding="utf-8") for name in names}

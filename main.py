@@ -28,9 +28,9 @@ import partner_files
 import site_backup
 import store_materials
 from ledger import router as ledger_router
-from staff_sessions import (CATALOG_SESSION_COOKIE, PARTNER_SESSION_COOKIE, STAFF_SESSION_COOKIE,
-                            STAFF_SESSION_SECONDS, clear_session, is_ledger_security_key,
-                            issue_staff_session, staff_session)
+from staff_sessions import (CATALOG_SESSION_COOKIE, PARTNER_SESSION_COOKIE, PHONE_SESSION_COOKIE,
+                            STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, clear_session,
+                            is_ledger_security_key, issue_staff_session, staff_session)
 
 
 @asynccontextmanager
@@ -51,6 +51,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(ledger_router)
 app.include_router(ledger_mobile.router)
 app.include_router(partner_files.router)
+app.include_router(partner_files.phone_router)
 app.include_router(key_catalog.router)
 app.include_router(site_backup.router)
 
@@ -374,6 +375,10 @@ def staff_status(request: Request):
     return {"authenticated": bool(staff_session(request))}
 
 
+def _phone_key_allowed(code: str) -> bool:
+    return 1 <= len(code) <= 256 and ("phone" in code.lower() or is_ledger_security_key(code))
+
+
 def _homepage_check_area(area, code):
     """Check a built-in screen in the editor without issuing or replacing a user session."""
     if not 1 <= len(code) <= 256:
@@ -386,6 +391,8 @@ def _homepage_check_area(area, code):
         accepted = "kyh" in normalized
     elif area == "catalog":
         accepted = security
+    elif area == "phone":
+        accepted = _phone_key_allowed(code)
     elif area == "partner":
         accepted = "forensics" in normalized or security
     elif area == "staff":
@@ -409,6 +416,15 @@ def staff_auth(req: RecruitAdminAuthRequest):
     if "note" not in code.lower():
         raise HTTPException(401, "인증불가")
     return _staff_login(code)
+
+
+@app.post("/api/phone/auth")
+def phone_auth(req: RecruitAdminAuthRequest, request: Request):
+    clear_session(request, PHONE_SESSION_COOKIE, "phone")
+    code = req.code.strip()
+    if not _phone_key_allowed(code):
+        raise HTTPException(401, "인증불가")
+    return _staff_login(code, area="phone")
 
 
 @app.post("/api/partner/auth")
@@ -458,9 +474,10 @@ def _staff_login(code, ledger_key_id=None, *, area="staff"):
     staff_token = issue_staff_session(code, ledger_key_id, area=area)
     body = {"status": "ok"}
     cookie, path = STAFF_SESSION_COOKIE, "/"
-    if area == "partner":
-        body["canUpload"] = is_ledger_security_key(code)
-        cookie, path = PARTNER_SESSION_COOKIE, "/api/partner"
+    if area in ("phone", "partner"):
+        body["canUpload"] = body["canDelete"] = is_ledger_security_key(code)
+        cookie = PHONE_SESSION_COOKIE if area == "phone" else PARTNER_SESSION_COOKIE
+        path = f"/api/{area}"
     elif area == "catalog":
         cookie, path = CATALOG_SESSION_COOKIE, "/api/key-catalog"
     response = JSONResponse(body, headers={"Cache-Control": "private, no-store"})

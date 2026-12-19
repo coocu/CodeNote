@@ -139,7 +139,7 @@ class Access:
         for panel in doc.select("[data-modal-panel],[data-recruit-modal-panel]"):
             name = panel.get("data-modal-panel") or panel.get("data-recruit-modal-panel")
             locked = self.locked.get(page + "/" + name)
-            if not locked or name.startswith(("staff-", "partner-", "contact-admin-", "catalog-", "ledger-", "site-notice")):
+            if not locked or name.startswith(("staff-", "phone-", "partner-", "contact-admin-", "catalog-", "ledger-", "site-notice")):
                 continue
             panel.clear()
             opener = doc.new_tag("button", type="button")

@@ -9,6 +9,7 @@ import database
 
 STAFF_SESSION_COOKIE = "codenote_staff_session"
 PARTNER_SESSION_COOKIE = "codenote_partner_session"
+PHONE_SESSION_COOKIE = "codenote_phone_session"
 CATALOG_SESSION_COOKIE = "codenote_catalog_session"
 STAFF_SESSION_SECONDS = 30 * 60
 
@@ -66,6 +67,20 @@ def require_catalog(request: Request):
     session = _session(request, CATALOG_SESSION_COOKIE)
     if not session or session.area != "catalog" or not session.manager:
         raise HTTPException(403, "권한이 없습니다")
+
+
+def require_phone(request: Request):
+    session = _session(request, PHONE_SESSION_COOKIE)
+    if not session or session.area != "phone":
+        raise HTTPException(401, "인증불가")
+    return session
+
+
+def require_phone_manager(request: Request):
+    session = require_phone(request)
+    if not session.manager:
+        raise HTTPException(403, "권한이 없습니다")
+    return session
 
 
 def require_partner(request: Request):

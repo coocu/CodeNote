@@ -10,7 +10,7 @@
   const panels = '[data-modal-panel],[data-recruit-modal-panel]';
   const controls = 'button,a,summary,[data-modal-target],[data-recruit-modal-target],[role=button]';
   const afterLogin = {
-    'staff-auth-form':'staff-home','partner-auth-form':'partner-home','catalog-auth-form':'catalog-home',
+    'staff-auth-form':'staff-home','phone-auth-form':'phone-home','partner-auth-form':'partner-home','catalog-auth-form':'catalog-home',
     'recruit-admin-auth-form':'contact-admin-control','staff-forensics-auth-form':'staff-forensics-resources'
   };
   const files = new Map(), history = [], trail = [];
@@ -205,7 +205,7 @@
     });
   }
   function isPublicPanel(id) {
-    return names.has(page()+'/'+id) && !/^(staff|partner|contact|catalog|ledger|site-notice|recruit-closed)/.test(id);
+    return names.has(page()+'/'+id) && !/^(staff|phone|partner|contact|catalog|ledger|site-notice|recruit-closed)/.test(id);
   }
   function canGate(control,next) {
     if (!control || !next || ['staff_forensics_links','store_materials','ledger','ledger_user'].includes(page())) return false;
@@ -321,7 +321,10 @@
           for (const item of doc.querySelectorAll('#homepage-edit-menu,#ledger-key-menu')) item.hidden=!result.manager;
           doc.getElementById('ledger-key-menu').parentElement.classList.toggle('with-ledger-keys',result.manager);
         }
-        if (area==='partner') doc.getElementById('partner-delete').hidden=!result.manager;
+        if (area==='phone' || area==='partner') {
+          const tools=doc.getElementById(area+'-tools');
+          for (const item of tools.querySelectorAll('[data-file-manager]')) item.hidden=!result.manager;
+        }
         go(area==='ledger' && !result.manager?'ledger_user':id);
       });
     }};
@@ -367,7 +370,7 @@
     source.head.append(element('style',css));
     source.querySelectorAll('button[disabled]').forEach(button=>button.disabled=false);
     source.querySelectorAll('input,textarea').forEach(input=>{input.readOnly=true;input.autocomplete='off';});
-    for (const el of source.querySelectorAll('#homepage-edit-menu,#ledger-key-menu,#partner-delete')) el.hidden=false;
+    for (const el of source.querySelectorAll('#homepage-edit-menu,#ledger-key-menu,[data-file-manager]')) el.hidden=false;
     source.getElementById('ledger-key-menu')?.parentElement.classList.add('with-ledger-keys');
     const announcement=source.getElementById('site-notice-content');
     if (announcement) announcement.textContent=notice;

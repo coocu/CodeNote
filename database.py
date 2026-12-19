@@ -48,9 +48,47 @@ def initialize():
                 uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
         """)
+        # Pre-folder installations can contain several files with the same name.
+        # Keep their names and IDs intact at the root, including when importing a v1/v2 ZIP.
+        db.execute("""
+            ALTER TABLE codenote_partner_files
+                ADD COLUMN IF NOT EXISTS parent_id UUID REFERENCES codenote_partner_files(id) ON DELETE CASCADE,
+                ADD COLUMN IF NOT EXISTS is_folder BOOLEAN NOT NULL DEFAULT FALSE
+                    CHECK (NOT is_folder OR size_bytes = 0)
+        """)
+        db.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS codenote_partner_sibling_name_idx
+            ON codenote_partner_files (parent_id, filename)
+        """)
+        db.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS codenote_partner_root_folder_idx
+            ON codenote_partner_files (filename) WHERE parent_id IS NULL AND is_folder
+        """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS codenote_partner_chunks (
                 file_id UUID NOT NULL REFERENCES codenote_partner_files(id) ON DELETE CASCADE,
+                part INTEGER NOT NULL CHECK (part >= 0), content BYTEA NOT NULL,
+                PRIMARY KEY (file_id, part)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_phone_files (
+                id UUID PRIMARY KEY,
+                parent_id UUID REFERENCES codenote_phone_files(id) ON DELETE CASCADE,
+                filename TEXT NOT NULL, is_folder BOOLEAN NOT NULL,
+                size_bytes BIGINT NOT NULL CHECK (size_bytes >= 0 AND (NOT is_folder OR size_bytes = 0)),
+                uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CHECK (parent_id <> id), UNIQUE (parent_id, filename)
+            )
+        """)
+        # A NULL parent denotes the root and isn't covered by the sibling constraint.
+        db.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS codenote_phone_root_name_idx
+            ON codenote_phone_files (filename) WHERE parent_id IS NULL
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS codenote_phone_chunks (
+                file_id UUID NOT NULL REFERENCES codenote_phone_files(id) ON DELETE CASCADE,
                 part INTEGER NOT NULL CHECK (part >= 0), content BYTEA NOT NULL,
                 PRIMARY KEY (file_id, part)
             )

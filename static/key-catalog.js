@@ -322,16 +322,21 @@
       }
       if (!ticket || !preview) throw new Error('백업 정보를 확인하지 못했습니다.');
       const n = preview.counts;
+      const hasFolders = n.codenote_phone_files !== undefined;
       const confirmed = confirm([
-        '전체 DB를 이 백업으로 교체할까요?', '',
+        '백업에 포함된 자료를 복구할까요?', '',
         file.name, preview.created + ' (한국 시간)',
-        '인증키 목록 ' + n.codenote_key_catalog + '개 · 협력사 파일 ' + n.codenote_partner_files + '개',
+        '인증키 목록 ' + n.codenote_key_catalog + '개',
+        hasFolders ? '협력사 파일·폴더 ' + n.codenote_partner_files + '개'
+          : '협력사 파일 ' + n.codenote_partner_files + '개를 복구합니다. 현재 협력사 폴더는 삭제됩니다.',
+        hasFolders ? '스마트폰 매니저 파일·폴더 ' + n.codenote_phone_files + '개'
+          : '현재 스마트폰 매니저 자료는 유지됩니다.',
         '가계부 ' + n.codenote_ledger + '건(삭제 내역 포함) · 세이프박스 ' + n.codenote_ledger_safebox + '건',
         '가계부 승인키 ' + n.codenote_ledger_access_keys + '개 · 알림 기기 ' + n.codenote_ledger_devices + '대',
         '대기 알림 ' + n.codenote_ledger_notifications + '건 · 공지 및 인재채용 설정',
         n.codenote_homepage ? '홈페이지 편집 내용 · 이미지 ' + n.codenote_homepage_images + '개'
           : '이전 형식 백업입니다. 현재 홈페이지 편집 내용과 이미지는 유지됩니다.', '',
-        '백업 이후 변경 사항이 사라집니다. 현재 자료를 보관하려면 취소 후 먼저 전체 ZIP 백업을 받으세요.'
+        '복구 대상은 백업 시점으로 돌아가며 이후 변경 사항은 사라집니다. 현재 자료를 보관하려면 취소 후 먼저 전체 ZIP 백업을 받으세요.'
       ].join('\n'));
       transferMessage(confirmed ? '전체 DB 복구 중… 창을 닫지 마세요.' : '복구를 취소했습니다.');
       const result = await request('/restore?confirm=' + confirmed, {
