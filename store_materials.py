@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 
 DOWNLOAD_DIR = Path(__file__).resolve().parent / "download"
 STORE_FOLDER = "매장자료"
+ROOT_LABEL = "본사자료"
 ROUTE = "/staff/store-materials"
 HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
@@ -39,15 +40,24 @@ def file_tree():
                 continue
             path = normalized(item.relative_to(root).as_posix())
             if path in entries:
-                raise HTTPException(409, "이름이 같은 매장 자료가 두 개 있습니다.")
+                raise HTTPException(409, "본사자료에 이름이 같은 항목이 두 개 있습니다.")
             entries[path] = item
     return entries
 
 
-def link(path, archive=False):
+def _params(path, archive):
     params = {"path": path} if path else {}
     if archive:
         params["archive"] = "true"
+    return params
+
+
+def login_link(path="", archive=False):
+    return "/?" + urlencode({"staff": "hq-auth", **_params(path, archive)})
+
+
+def link(path, archive=False):
+    params = _params(path, archive)
     return ROUTE + ("?" + urlencode(params) if params else "")
 
 
@@ -81,7 +91,7 @@ def browse(request, path, archive):
                                 headers=HEADERS)
 
     prefix = path + "/" if path else ""
-    title = parts[-1] if parts else "매장 자료"
+    title = parts[-1] if parts else ROOT_LABEL
     if archive:
         return folder_zip(entries, prefix, title)
     items = []
@@ -90,7 +100,7 @@ def browse(request, path, archive):
         if parent == path:
             items.append({"name": leaf, "url": link(name), "folder": file.is_dir()})
     items.sort(key=lambda item: (not item["folder"], item["name"].casefold()))
-    crumbs = [("매장 자료", link(""))]
+    crumbs = [(ROOT_LABEL, link(""))]
     crumbs.extend((part, link("/".join(parts[:i]))) for i, part in enumerate(parts, 1))
     html = templates.get_template("store_materials.html").render(
         request=request, title=title, items=items, crumbs=crumbs, zip_url=link(path, True))

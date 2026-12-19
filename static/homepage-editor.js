@@ -8,13 +8,15 @@
   const routes = JSON.parse($('routes').textContent);
   const names = new Map(Array.from(selector.options, o => [o.value, o.textContent]));
   const panels = '[data-modal-panel],[data-recruit-modal-panel]';
+  const siteHosts = new Set([location.hostname,new URL(routes.siteUrl || location.origin).hostname]);
+  const isSiteLink = url => ['https:','http:'].includes(url.protocol) && siteHosts.has(url.hostname);
   const controls = 'button,a,summary,[data-modal-target],[data-recruit-modal-target],[role=button]';
   const afterLogin = {
     'staff-auth-form':'staff-home','phone-auth-form':'phone-home','partner-auth-form':'partner-home','catalog-auth-form':'catalog-home',
     'recruit-admin-auth-form':'contact-admin-control','staff-forensics-auth-form':'staff-forensics-resources'
   };
   const files = new Map(), history = [], trail = [];
-  const blank = () => ({gates:{}, values:{}, order:{}, added:{}, deleted:[], types:{}, align:{}, offsets:{}, arrangements:[], widths:{}, moves:[], aliases:[]});
+  const blank = () => ({gates:{}, logins:{}, values:{}, order:{}, added:{}, deleted:[], types:{}, align:{}, offsets:{}, arrangements:[], widths:{}, moves:[], aliases:[]});
   let revision, pages={}, notice, previousNotice, base, current, doc, originals, root;
   let busy = false, active, timer, dragging;
   const uid = () => crypto.randomUUID().replace(/-/g,'').slice(0,16);
@@ -157,6 +159,110 @@
     box.remove();
     status();
   }
+  function loginArea(control) {
+    if (page()!=='index' || !control) return;
+    if (control.matches('button[type=submit]') && control.form?.querySelector('[data-test-key]'))
+      return control.form.id.replace(/-auth-form$/,'');
+    if (control.closest('form') || control.matches('.back-mini')) return;
+    const id=destination(control);
+    return id?.startsWith('index/') ? routes.loginPanels[id.slice(6)] : undefined;
+  }
+  function conditionFields(container,rule,optional) {
+    const words=fieldInput(container,optional?'포함할 단어 · 선택':'포함할 단어',rule?.words?.join(', '),'쉼표로 구분');
+    words.name='words';
+    words.spellcheck=false;
+    const mode=element('select');
+    mode.add(new Option('모든 단어 포함','all'));
+    mode.add(new Option('한 단어 이상 포함','any'));
+    mode.setAttribute('aria-label','인증키 단어 조건');
+    mode.value=rule?.mode || 'all';
+    container.append(mode);
+    return {words,mode,read:()=>{
+      const list=[...new Set(words.value.split(/[,，]/).map(w=>w.trim()).filter(Boolean))];
+      if (!optional && !list.length) return '인증키에 포함할 단어를 입력해 주세요.';
+      if (list.length>20 || list.some(word=>word.length>64)) return '단어는 64자 이내로 20개까지 입력해 주세요.';
+      return {words:list,mode:mode.value};
+    }};
+  }
+  function loginSettings(control,area) {
+    finish();
+    const login=doc.getElementById(area+'-auth-form');
+    const panel=login.closest(panels);
+    const defaults=routes.loginDefaults[area];
+    const saved=pages.index?.logins[area] || {words:defaults};
+    openManager('insert');
+    const form=startForm('인증키 설정 수정');
+    const heading=panel.querySelector('h2');
+    form.append(element('strong',heading.textContent.trim()));
+    let conditions,security;
+    if (defaults) {
+      const check=element('label',null,'check');
+      security=element('input');
+      security.type='checkbox';security.name='securityOnly';
+      security.checked=!!saved.securityOnly;
+      check.append(security,'보안키만 허용');
+      const fields=element('div');
+      form.append(check,fields);
+      conditions=conditionFields(fields,saved,false);
+      fields.append(element('p','승인된 활성 인증키에 적용됩니다. 대소문자를 구분하지 않으며 보안키는 항상 허용됩니다.'));
+      const toggle=()=>{fields.hidden=security.checked;};
+      security.onchange=toggle;
+      toggle();
+      form.append(button('기본 조건 복원','기본 조건 복원',()=>{
+        security.checked=false;toggle();
+        conditions.words.value=defaults.join(', ');conditions.mode.value='all';
+      }));
+    } else {
+      form.append(element('p',area==='ledger'
+        ? '보안키와 등록된 가계부 승인키만 사용할 수 있습니다. 승인키는 관리자 메뉴의 가계부 승인키에서 관리합니다.'
+        : '보안키 전용입니다. 아래에서 인증 화면의 문구를 수정할 수 있습니다.'));
+    }
+    // Use the same fields as inline editing so the popup and the settings never diverge.
+    const labels=[];
+    for (const [name,el] of Object.entries({
+      title:heading,description:panel.querySelector('.modal-heading p'),
+      placeholder:login.querySelector('input[type=password]'),confirm:login.querySelector('button[type=submit]'),
+      cancel:login.querySelector('button[type=button]'),denied:login.querySelector('[data-feedback=denied]')
+    })) {
+      if (!el?.dataset.cne) continue;
+      const attr=name==='placeholder'?'placeholder':'text0';
+      const key=el.dataset.cne+'.'+attr;
+      if (!Object.hasOwn(originals,key)) continue;
+      const input=fieldInput(form,promptNames[name],currentValue(key));
+      input.name=name;input.maxLength=name==='description'?500:100;
+      labels.push({input,el,key,attr});
+    }
+    submit(form,'적용',()=>{
+      let rule;
+      if (defaults) {
+        rule=conditions.read();
+        if (typeof rule==='string') {
+          if (!security.checked) return rule;
+          rule={words:defaults,mode:'all'};
+        }
+        if (security.checked) rule.securityOnly=true;
+      }
+      if (labels.some(({input})=>!['description','placeholder'].includes(input.name) && !input.value.trim()))
+        return '제목과 버튼, 실패 문구를 입력해 주세요.';
+      checkpoint();
+      if (rule) {
+        if (!rule.securityOnly && rule.mode==='all' && JSON.stringify(rule.words)===JSON.stringify(defaults))
+          delete patch().logins[area];
+        else patch().logins[area]=rule;
+      }
+      for (const {input,el,key,attr} of labels) {
+        const value=input.value.trim();
+        if (value===currentValue(key)) continue;
+        write(key,value);
+        if (attr==='placeholder') el.placeholder=value;
+        else el.textContent=value;
+      }
+      login.querySelector('input[type=password]').value='';
+      manager.close();
+      status();
+      openButton(control);
+    });
+  }
   function gateSettings(control, reopen=false) {
     const key=control.dataset.control, gate=pages[page()]?.gates[key];
     const copy={...CodeNoteAccess.defaults,...gate};
@@ -164,21 +270,16 @@
     finish();
     closeGate();
     openManager('insert');
-    const form=startForm('인증키 설정');
+    const form=startForm(gate?'인증키 설정 수정':'인증키 설정');
     const check=element('label',null,'check'), enabled=element('input');
     enabled.type='checkbox';
     enabled.checked=!!gate;
-    check.append(enabled,'이 버튼에 인증키 입력 화면 추가');
+    check.append(enabled,gate?'이 버튼의 인증 사용':'이 버튼에 인증키 입력 화면 추가');
     form.append(check);
     const fields=element('div');
     form.append(fields);
-    const words=fieldInput(fields,'포함할 단어 · 선택',gate?.words?.join(', '),'쉼표로 구분');
-    const mode=element('select');
-    mode.add(new Option('모든 단어 포함','all'));
-    mode.add(new Option('한 단어 이상 포함','any'));
-    mode.setAttribute('aria-label','인증키 단어 조건');
-    mode.value=gate?.mode || 'all';
-    fields.append(mode,element('p','비워 두면 활성 상태의 일반 인증키로 열립니다. 대소문자는 구분하지 않습니다. 기존 권한 확인은 그대로 유지됩니다.'));
+    const conditions=conditionFields(fields,gate,true);
+    fields.append(element('p','비워 두면 승인된 활성 인증키로 열립니다. 대소문자는 구분하지 않습니다.'));
     const inputs={};
     for (const [id,name] of Object.entries(promptNames)) {
       const input=inputs[id]=fieldInput(fields,name,copy[id]);
@@ -189,14 +290,14 @@
     enabled.onchange=update;
     update();
     submit(form,'적용',()=>{
-      const list=[...new Set(words.value.split(/[,，]/).map(w=>w.trim()).filter(Boolean))];
+      const condition=conditions.read();
       const labels=Object.fromEntries(Object.entries(inputs).map(([id,input])=>[id,input.value.trim()]));
       if (enabled.checked) {
-        if (list.length>20 || list.some(word=>word.length>64)) return '단어는 64자 이내로 20개까지 입력해 주세요.';
+        if (typeof condition==='string') return condition;
         if (!labels.title || !labels.confirm || !labels.cancel || !labels.denied) return '제목, 확인·취소 버튼과 실패 문구를 입력해 주세요.';
       }
       checkpoint();
-      if (enabled.checked) patch().gates[key]={words:list,mode:mode.value,...labels};
+      if (enabled.checked) patch().gates[key]={...condition,...labels};
       else delete patch().gates[key];
       manager.close();
       status();
@@ -211,12 +312,16 @@
     if (!control || !next || ['staff_forensics_links','store_materials','ledger','ledger_user'].includes(page())) return false;
     if (control.closest('form') || control.matches('.back-mini,[download]')) return false;
     if (control.matches('[data-modal-target],[data-recruit-modal-target]')) return true;
-    const href=control.dataset.destination;
+    return canGuardLink(control.dataset.destination);
+  }
+  function canGuardLink(href) {
     if (!href) return false;
     const url=new URL(href,location.origin);
-    if (url.origin!==location.origin) return url.protocol==='https:';
-    const id=destination(control);
-    return (url.hash && href.startsWith('#') && isPublicPanel(url.hash.slice(1))) || id==='index/ledger-auth' || (!!id && names.has(id) && !id.includes('/') && id!=='index' && id!==page());
+    if (!isSiteLink(url)) return url.protocol==='https:';
+    if (href.startsWith('#')) return isPublicPanel(url.hash.slice(1));
+    if (url.pathname==='/' && ['projects','featured-apps','academy-management','kiosk-management'].includes(url.hash.slice(1))) return true;
+    const id=linkDestination(href);
+    return !!id && names.has(id) && !id.includes('/') && id!=='index' && id!==page();
   }
   function showGate(control,next) {
     finish();
@@ -313,9 +418,11 @@
     const form=control.matches('button[type=submit]') && control.form;
     if (!form || !form.querySelector('[data-test-key]')) return;
     const area=form.id.replace(/-auth-form$/,'');
-    const id=area==='ledger'?'ledger':area==='staff-codenote'?null:'index/'+afterLogin[form.id];
+    const id=area==='ledger'?'ledger':area==='staff-hq'?'store_materials':
+      area==='staff-codenote'?null:'index/'+afterLogin[form.id];
     return {label:names.get(id) || '다운로드 인증 확인',run:()=>{
-      checkLogin(form,'/try-login/'+area,{},result=>{
+      const rule=pages.index?.logins[area] || (routes.loginDefaults[area] && {words:routes.loginDefaults[area]});
+      checkLogin(form,'/try-login/'+area,{rule},result=>{
         if (area==='staff-codenote') return message('인증확인 · 편집 중에는 파일을 내려받지 않습니다.');
         if (area==='recruit-admin') {
           for (const item of doc.querySelectorAll('#homepage-edit-menu,#ledger-key-menu')) item.hidden=!result.manager;
@@ -477,19 +584,27 @@
     if (!link) return;
     const target = link.dataset.modalTarget || link.dataset.recruitModalTarget;
     if (target) return page() + '/' + target;
-    const href = link.dataset.destination;
+    return linkDestination(link.dataset.destination);
+  }
+  function linkDestination(href) {
     if (!href) return;
     if (href.startsWith('#')) return page() + '/' + href.slice(1);
     const url = new URL(href,location.origin);
-    if (url.origin !== location.origin) return;
-    if (url.pathname === '/staff/ledger' || url.searchParams.get('contact')==='ledger') return 'index/ledger-auth';
-    if (url.searchParams.get('contact')==='menu') return 'index/contact-menu';
-    if (url.searchParams.get('contact')==='admin') return 'index/contact-admin-auth';
-    if (url.searchParams.get('staff')==='auth') return 'index/staff-auth';
-    if (url.searchParams.get('staff')==='menu') return 'index/staff-select';
-    if (url.pathname === '/staff/store-materials') return 'store_materials';
-    if (url.searchParams.get('staff') === 'resources') return 'index/staff-resources';
-    const path = url.pathname.slice(1);
+    if (!isSiteLink(url)) return;
+    let path;
+    try {path=decodeURIComponent(url.pathname).replace(/^\/+|\/+$/g,'');} catch {return;}
+    if (path==='staff/ledger') return 'index/ledger-auth';
+    if (path==='staff/store-materials') return 'index/staff-hq-auth';
+    if (!path) {
+      const contact=url.searchParams.get('contact'),staff=url.searchParams.get('staff');
+      if (contact==='ledger') return 'index/ledger-auth';
+      if (contact==='menu') return 'index/contact-menu';
+      if (contact==='admin') return 'index/contact-admin-auth';
+      if (staff==='auth') return 'index/staff-auth';
+      if (staff==='menu') return 'index/staff-select';
+      if (staff==='hq-auth') return 'index/staff-hq-auth';
+      if (staff==='resources') return 'index/staff-resources';
+    }
     const name = !path ? 'index' : path === 'recruit' ? 'recruit' :
       Object.keys({...routes.builtins,...pages}).find(k=>slug(k)===path || routes.builtins[k]===path || pages[k]?.aliases?.includes(path));
     const withPanel = name + '/' + url.hash.slice(1);
@@ -604,7 +719,7 @@
       }};
     }
     if (id===current) return {label:names.get(id),run:()=>{doc.documentElement.scrollTop=0;}};
-    if (url.protocol==='https:' && url.origin!==location.origin && page()!=='staff_forensics_links'
+    if (url.protocol==='https:' && !isSiteLink(url) && page()!=='staff_forensics_links'
         && !/\.(zip|exe|apk|dmg|msi|pdf|pkg)$/i.test(url.pathname)) {
       return {label:url.hostname+' · 새 탭',run:()=>window.open(url.href,'_blank','noopener,noreferrer')};
     }
@@ -847,7 +962,10 @@
     if (attr==='image') layoutEditor(el);
     const next=control && nextAction(control);
     const gate=control && pages[page()]?.gates[control.dataset.control];
-    if (gate || canGate(control,next)) {
+    const area=loginArea(control);
+    if (area && !gate) {
+      actions.append(button('인증키 설정','인증키 설정',()=>loginSettings(control,area)));
+    } else if (gate || canGate(control,next)) {
       actions.append(button(gate?'인증키 설정':'인증키','인증키 설정',()=>gateSettings(control)));
     }
     if (control) actions.append(button(el===control?'삭제':'버튼 삭제','버튼 삭제',()=>removeButton(control),'remove'));
@@ -1043,6 +1161,8 @@
       if (/^[a-z0-9-]+$/.test(href)) href='/'+href;
       if (!/^(https:\/\/|tel:|mailto:|#|\/(?!\/))/i.test(href) || /[\s\\]/.test(href)) return '연결 주소를 확인해 주세요.';
       try {new URL(href,location.origin);} catch {return '올바른 주소를 입력해 주세요.';}
+      if (link && pages[page()]?.gates[link.dataset.control] && !canGuardLink(href))
+        return '인증 후 열 수 있는 페이지나 팝업을 선택해 주세요. 인증을 해제하려면 먼저 인증키 설정에서 사용을 끄세요.';
       manager.close();
       if (link) changeField(link,key,href);
       else insert('button',{text0:caption.value.trim(),href});
@@ -1488,7 +1608,13 @@
     }
     if (event.key==='Enter' && !event.isComposing && event.target.matches?.('[data-test-key]')) {
       event.preventDefault();
-      event.target.form.querySelector('button[type=submit]')?.click();
+      const form=event.target.form;
+      if (busy || !form) return;
+      finish();
+      if (gateView) {
+        const {box,gate,next}=gateView;
+        checkLogin(box,'/try-access',{gate},()=>{closeGate();next.run();});
+      } else loginAction(form.querySelector('button[type=submit]'))?.run();
       return;
     }
     if (event.key==='Escape' && gateView) {

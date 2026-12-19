@@ -1,7 +1,7 @@
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from fastapi import HTTPException, Request
@@ -20,6 +20,7 @@ class StaffSession:
     area: str
     manager: bool
     ledger_key_id: UUID | None
+    hq_access: bool = False
 
     @property
     def ledger_manager(self):
@@ -53,6 +54,30 @@ def _session(request, cookie):
 def staff_session(request: Request):
     session = _session(request, STAFF_SESSION_COOKIE)
     return session if session and session.area == "staff" else None
+
+
+def _set_hq_access(request: Request, enabled: bool) -> bool:
+    # Grant access only to this staff login, without extending it or elevating ledger rights.
+    token = request.cookies.get(STAFF_SESSION_COOKIE)
+    with _lock:
+        session = _sessions.get(token)
+        if not session or session.area != "staff" or session.expires_at <= time.time():
+            return False
+        _sessions[token] = replace(session, hq_access=enabled)
+        return True
+
+
+def grant_hq(request: Request) -> bool:
+    return _set_hq_access(request, True)
+
+
+def revoke_hq(request: Request) -> bool:
+    return _set_hq_access(request, False)
+
+
+def has_hq_access(request: Request) -> bool:
+    session = staff_session(request)
+    return bool(session and session.hq_access)
 
 
 def clear_session(request, cookie, area):

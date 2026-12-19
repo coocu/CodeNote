@@ -32,7 +32,7 @@ PAGES = {
     "appblock": "공신폰 앱", "recording": "뮤싱크 연습실 예약", "attendance": "학원 출석 관리",
     "local_kiosk": "음식점 로컬 키오스크", "kiosk_system": "대기표 키오스크",
     "memo_print": "메모프린트", "ble_call_system": "BLE 대기 시스템",
-    "store_materials": "매장 자료", "staff_forensics_links": "포렌식 자료 · 다운로드 목록",
+    "store_materials": "본사자료", "staff_forensics_links": "포렌식 자료 · 다운로드 목록",
 }
 Key = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{16}$")]
 FieldKey = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{16}\.(text[0-9]+|alt|placeholder|image|href|title|aria-label|content)$")]
@@ -79,6 +79,7 @@ class Arrangement(BaseModel):
 
 class Patch(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    logins: dict[str, access.LoginRule] = Field(default_factory=dict)
     gates: dict[Key, access.Gate] = Field(default_factory=dict, max_length=500)
     slug: Slug | None = None
     aliases: list[Slug] = Field(default_factory=list, max_length=100)
@@ -96,6 +97,8 @@ class Patch(BaseModel):
 
     @model_validator(mode="after")
     def check(self):
+        if self.logins.keys() - access.LOGIN_DEFAULTS.keys():
+            raise ValueError("고정 인증 방식은 변경할 수 없습니다.")
         for key, value in self.values.items():
             if key.endswith(".href") and not safe_link(value):
                 raise ValueError("링크는 https://, /, #, mailto: 또는 tel: 형식으로 입력해 주세요.")
@@ -121,6 +124,8 @@ class Changes(BaseModel):
     def check(self):
         owners = {path: page for page, path in BUILTINS.items()}
         for page, patch in self.pages.items():
+            if patch.logins and page != "index":
+                raise ValueError("기본 인증 설정은 메인 화면에서만 저장할 수 있습니다.")
             if custom_page(page):
                 if not patch.slug or not patch.name.strip():
                     raise ValueError("새 페이지 이름과 주소를 입력해 주세요.")
@@ -412,6 +417,8 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
             initial = raw.strip()
             value = field(tag, key, "text" + str(index), initial)
             index += 1
+            if (tag.get("data-content-key") == "staff-hq-entry" or tag.get("data-material-label") == "root") and value.strip() in ("매장 자료", "매장자료"):
+                value = "본사자료"
             if not value.strip() and (tag.get("data-modal-target") in ("contact-menu", "contact-admin-auth")
                     or tag.get("id") in ("recruit-admin-confirm", "homepage-edit-menu")):
                 value = initial
@@ -454,6 +461,9 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
                 token += ":" + (child.get("data-modal-target") or child["data-feedback"])
             counts[token] += 1
             ident = _key(page + "#" + anchor if anchor else f"{key}/{token}/{counts[token]}")
+            # Preserve the original material link's edit, order and access IDs after renaming it.
+            if page == "index" and anchor == "staff-hq-entry":
+                ident = _key(f"{key}/a.staff-menu-button/1")
             if kind and (kind != "section" or child.name in ("section", "article") or
                          "price-grid-two" in child.get("class", [])):
                 members[ident] = child
@@ -537,6 +547,16 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
 def read_pages():
     with database.connect() as db:
         return db.execute("SELECT pages FROM codenote_homepage WHERE id=1").fetchone()["pages"]
+
+
+def login_rule(area):
+    # A single scalar read keeps login independent of the size of the site's edits.
+    with database.connect() as db:
+        row = db.execute("""SELECT pages -> 'index' -> 'logins' -> %s::text AS rule
+                            FROM codenote_homepage WHERE id=1""", (area,)).fetchone()
+    if row and row["rule"] is not None:
+        return access.LoginRule.model_validate(row["rule"])
+    return access.LoginRule(words=access.LOGIN_DEFAULTS[area])
 
 
 def routes(pages):
@@ -636,13 +656,16 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
     access.install(app, router, read_pages, check_auth)
 
     @router.post("/api/homepage/try-login/{area}")
-    def try_login(area: str, entry: access.Entry):
-        return check_area(area, entry.code.strip())
+    def try_login(area: str, entry: access.LoginTrial):
+        return check_area(area, entry.code.strip(), entry.rule)
 
     @router.get("/admin/homepage")
     def editor(request: Request):
         return templates.TemplateResponse(request=request, name="homepage_editor.html",
-                                          context={"pages": PAGES, "builtins": BUILTINS, "reserved": sorted(RESERVED)}, headers=PRIVATE)
+                                          context={"pages": PAGES, "builtins": BUILTINS, "reserved": sorted(RESERVED),
+                                                   "login_defaults": access.LOGIN_DEFAULTS,
+                                                   "login_panels": access.LOGIN_PANELS,
+                                                   "site_url": site_url}, headers=PRIVATE)
 
     @router.get("/api/homepage")
     def content(response: Response):
@@ -660,7 +683,7 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
             html = templates.get_template("staff_forensics_links.html").render()
         elif page == "store_materials":
             html = templates.get_template("store_materials.html").render(
-                request=request, title="매장 자료", items=[{"name":"폴더 예시", "url":"#", "folder":True},
+                request=request, title="본사자료", items=[{"name":"폴더 예시", "url":"#", "folder":True},
                 {"name":"파일 예시", "url":"#", "folder":False}], crumbs=[], zip_url="#", preview=True)
         elif custom_page(page) and patch.name and patch.slug:
             html = templates.get_template("homepage_custom.html").render(request=request, title=patch.name)
@@ -695,6 +718,7 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
             for name, patch in draft.pages.items():
                 if patch.slug:
                     paths.update({path: name for path in [patch.slug, *patch.aliases]})
+            saved_pages = None
             for name, patch in draft.pages.items():
                 if not patch.gates:
                     continue
@@ -704,8 +728,17 @@ def install(app, templates, guard, views, check_auth, check_area, site_url):
                 for key, gate in patch.gates.items():
                     tag = controls.get(key)
                     target = tag and access.target(tag, name, paths, {request.url.hostname, urlsplit(site_url).hostname})
+                    if tag is None:
+                        # A template update can retire a button. Preserve its saved
+                        # protection without trusting a target sent by the browser.
+                        if saved_pages is None:
+                            saved_pages = read_pages()
+                        old = saved_pages.get(name, {}).get("gates", {}).get(key, {})
+                        target = old.get("target")
                     if not target:
-                        raise ValueError("인증키를 설정한 버튼의 연결 주소를 확인해 주세요.")
+                        label = tag.get_text(" ", strip=True)[:55] if tag else "찾을 수 없는 버튼"
+                        screen = PAGES.get(name) or patch.name
+                        raise ValueError(f"‘{screen}’의 ‘{label}’에 연결할 페이지나 팝업을 선택해 주세요.")
                     gate.target = target
             images = {}
             size = 0

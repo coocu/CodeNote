@@ -1064,7 +1064,30 @@
       <div class="staff-menu-grid">
         <button class="staff-menu-button" type="button" data-modal-target="staff-sales-resources">영업자료</button>
         <button class="staff-menu-button" type="button" data-modal-target="staff-forensics-auth">포렌식 자료</button>
-        <a class="staff-menu-button" href="/staff/store-materials">매장 자료</a>
+        <a class="staff-menu-button" href="/staff/store-materials" data-modal-target="staff-hq-auth" data-content-key="staff-hq-entry">본사자료</a>
+      </div>
+    </section>
+
+    <section class="home-modal-panel" data-modal-panel="staff-hq-auth" hidden>
+      <button class="back-mini" type="button" data-modal-target="staff-resources">← 자료실</button>
+      <div class="section-heading modal-heading">
+        <span class="step-number">CN</span>
+        <div><h2>본사자료</h2></div>
+      </div>
+      <div class="admin-auth-box">
+        <form id="staff-hq-auth-form">
+          <input class="admin-auth-input" id="staff-hq-auth-key" type="password" autocomplete="off" maxlength="256" placeholder="보안키를 입력해 주세요." aria-label="본사자료 보안키">
+          <p class="admin-popup-error" id="staff-hq-auth-error" role="alert" hidden></p>
+          <div class="admin-popup-actions">
+            <button class="admin-popup-button" type="button" data-modal-target="staff-resources">뒤로</button>
+            <button class="admin-popup-button primary" id="staff-hq-auth-confirm" type="submit">인증확인</button>
+          </div>
+          <div hidden>
+            <span data-feedback="pending">확인 중...</span>
+            <span data-feedback="denied">보안키를 확인해 주세요.</span>
+            <span data-feedback="offline">인증 서버에 연결할 수 없습니다. 다시 시도해 주세요.</span>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -1217,6 +1240,7 @@
   const staffCodenoteAuthError = document.getElementById('staff-codenote-auth-error');
   const staffCodenoteAuthConfirm = document.getElementById('staff-codenote-auth-confirm');
   let lastFocused = null;
+  let hqDestination = null;
   let recruitEnabled = false;
   let noticeEnabled = false;
   const catalog = document.getElementById('key-catalog');
@@ -1232,6 +1256,7 @@
   }
 
   function openModal(target) {
+    if (target !== 'staff-auth' && target !== 'staff-hq-auth') hqDestination = null;
     leaveFilePanel(target);
     if (!catalog.hidden && target !== 'catalog-home') catalog.dispatchEvent(new Event('catalog-close'));
     let found = false;
@@ -1278,7 +1303,7 @@
       ledgerKeyMessage.textContent = '';
       loadLedgerKeys().catch(error => { ledgerKeyMessage.textContent = error.message; });
     }
-    if (['staff-auth', 'phone-auth', 'partner-auth', 'catalog-auth', 'ledger-auth'].includes(target)) {
+    if (['staff-auth', 'staff-hq-auth', 'phone-auth', 'partner-auth', 'catalog-auth', 'ledger-auth'].includes(target)) {
       const staffAuthError = activePanel.querySelector('.admin-popup-error');
       const staffAuthKey = activePanel.querySelector('input[type="password"]');
       staffAuthError.hidden = true;
@@ -1302,6 +1327,7 @@
   }
 
   function closeModal() {
+    hqDestination = null;
     leaveFilePanel();
     staffForensicsLinks.replaceChildren();
     if (!catalog.hidden) catalog.dispatchEvent(new Event('catalog-close'));
@@ -1346,6 +1372,13 @@
     return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
   }
 
+  // A bookmarked public popup can be unlocked even when its original
+  // button is inside a different, still-protected popup.
+  document.addEventListener('cn-open-panel', ({detail: name}) => {
+    if (typeof name !== 'string' || /^(staff-|phone-|partner-|catalog-|contact-|ledger-|site-notice|recruit-closed)/.test(name)) return;
+    if ([...panels].some(panel => panel.dataset.modalPanel === name && !panel.querySelector('[data-cn-panel]'))) openModal(name);
+  });
+
   openers.forEach((opener) => {
     opener.addEventListener('click', (event) => {
       event.preventDefault();
@@ -1387,6 +1420,8 @@
 
   function bindStaffLogin(staffAuthForm, endpoint, onSuccess) {
     const isLedger = staffAuthForm.id === 'ledger-auth-form';
+    const isHq = staffAuthForm.id === 'staff-hq-auth-form';
+    const active = () => !staffAuthForm.closest('[data-modal-panel]').hidden && modal.getAttribute('aria-hidden') === 'false';
     const staffAuthKey = staffAuthForm.querySelector('input[type="password"]');
     const staffAuthError = staffAuthForm.querySelector('.admin-popup-error');
     const staffAuthConfirm = staffAuthForm.querySelector('button[type="submit"]');
@@ -1413,17 +1448,23 @@
           body: JSON.stringify({code})
         });
         if (!response.ok) {
+          if (isHq && response.status === 401 && active()) {
+            staffAuthKey.value = '';
+            hqDestination = hqDestination || '/staff/store-materials';
+            openModal('staff-auth');
+            return;
+          }
           staffAuthError.textContent = feedback(staffAuthForm,
-            isLedger && response.status >= 500 ? 'offline' : 'denied');
+            (isLedger || isHq) && response.status >= 500 ? 'offline' : 'denied');
           staffAuthError.hidden = false;
           return;
         }
         const data = await response.json();
         if (data.status !== 'ok') throw new Error();
         staffAuthKey.value = '';
-        if (!staffAuthForm.closest('[data-modal-panel]').hidden && modal.getAttribute('aria-hidden') === 'false') onSuccess(data);
+        if (active()) onSuccess(data);
       } catch (_) {
-        staffAuthError.textContent = feedback(staffAuthForm, isLedger ? 'offline' : 'denied');
+        staffAuthError.textContent = feedback(staffAuthForm, isLedger || isHq ? 'offline' : 'denied');
         staffAuthError.hidden = false;
       } finally {
         staffAuthConfirm.disabled = false;
@@ -1432,7 +1473,14 @@
     });
   }
 
-  bindStaffLogin(document.getElementById('staff-auth-form'), '/api/staff/auth', () => openModal('staff-home'));
+  bindStaffLogin(document.getElementById('staff-auth-form'), '/api/staff/auth', () => {
+    openModal(hqDestination ? 'staff-hq-auth' : 'staff-home');
+  });
+  bindStaffLogin(document.getElementById('staff-hq-auth-form'), '/api/staff/hq-auth', () => {
+    const destination = hqDestination || '/staff/store-materials';
+    openModal('staff-resources');
+    window.location.assign(destination);
+  });
   bindStaffLogin(document.getElementById('catalog-auth-form'), '/api/key-catalog/auth', () => {
     openModal('catalog-home');
     catalog.dispatchEvent(new Event('catalog-open'));
@@ -1754,6 +1802,14 @@
   } else if (staffAuthRequested) {
     history.replaceState({}, '', window.location.pathname);
     openModal('staff-auth');
+  } else if (params.get('staff') === 'hq-auth') {
+    // Only restore the original folder or file inside the protected materials route.
+    const query = new URLSearchParams();
+    if (params.get('path')) query.set('path', params.get('path'));
+    if (params.get('archive') === 'true') query.set('archive', 'true');
+    hqDestination = '/staff/store-materials' + (query.toString() ? '?' + query.toString() : '');
+    history.replaceState({}, '', window.location.pathname);
+    openStaffPanel('staff-hq-auth');
   } else if (params.get('staff') === 'resources') {
     history.replaceState({}, '', window.location.pathname);
     openStaffPanel('staff-resources');

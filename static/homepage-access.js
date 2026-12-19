@@ -41,6 +41,74 @@
   if (document.currentScript?.hasAttribute('data-editor') || document.getElementById('site')?.hasAttribute('sandbox')) return;
 
   const pending = 'cn-access:' + location.pathname + location.search;
+  const panels = '[data-modal-panel],[data-recruit-modal-panel]';
+  const targets = '[data-modal-target],[data-recruit-modal-target]';
+  const marker = '#cn-resume=';
+
+  function remember(trigger) {
+    // A direct visit only needs a reload. Other buttons may share the same
+    // gate, so remember the clicked control, not necessarily the gate owner.
+    if (trigger.hasAttribute('data-cn-open')) return;
+    const panel = trigger.dataset.cnPanel;
+    const key = panel ? 'panel.' + panel : trigger.dataset.cnResume || trigger.dataset.cnId;
+    try {
+      sessionStorage.setItem(pending,key);
+      if (sessionStorage.getItem(pending)===key) return;
+    } catch (_) { /* Some webviews disable session storage. */ }
+    // Only carry a public DOM identifier, never the credential or destination.
+    const fragment = marker + encodeURIComponent(key);
+    try { history.replaceState(history.state,'',fragment); }
+    catch (_) { location.hash=fragment; }
+  }
+
+  function takePending() {
+    let key;
+    try {
+      key=sessionStorage.getItem(pending);
+      sessionStorage.removeItem(pending);
+    } catch (_) {}
+    if (location.hash.startsWith(marker)) {
+      key=location.hash.slice(marker.length);
+      try { history.replaceState(history.state,'',location.pathname+location.search); }
+      catch (_) { location.hash=''; }
+    }
+    return key;
+  }
+
+  function resumePanel(name) {
+    // A placeholder inside a locked panel can be reached without its
+    // original button, e.g. from a bookmarked project category.
+    if (!/^[a-z0-9-]+$/.test(name) ||
+        /^(staff-|phone-|partner-|catalog-|contact-admin-|ledger-|site-notice)/.test(name)) return;
+    const panel=[...document.querySelectorAll(panels)].find(el=>
+      (el.dataset.modalPanel || el.dataset.recruitModalPanel)===name);
+    if (!panel || panel.querySelector('[data-cn-panel]')) return;
+    const opener=[...document.querySelectorAll(targets)].find(el=>
+      (el.dataset.modalTarget || el.dataset.recruitModalTarget)===name && !el.hasAttribute('data-cn-prompt'));
+    if (opener) opener.click();
+    else document.dispatchEvent(new CustomEvent('cn-open-panel',{detail:name}));
+    return true;
+  }
+
+  function resume(key) {
+    if (!key) return;
+    if (key.startsWith('panel.')) return resumePanel(key.slice(6));
+    // Resolve solely against the server's newly authorized document. Never
+    // navigate to a URL or execute an arbitrary button supplied by a fragment.
+    const source=[...document.querySelectorAll('[data-cn-resume],[data-cn-id]')].find(el=>
+      (el.dataset.cnResume || el.dataset.cnId)===key && !el.hasAttribute('data-cn-prompt'));
+    if (!source) return;
+    if (source.matches(targets)) return source.click();
+    if (source.matches('a[href]')) {
+      // A same-page /#category click only changes the hash. The homepage
+      // reads its category at startup, so open that panel here as well.
+      if (source.origin===location.origin && source.pathname===location.pathname &&
+          source.search===location.search && source.hash && resumePanel(source.hash.slice(1))) return;
+      source.removeAttribute('target');
+      source.click();
+    }
+  }
+
   function open(trigger) {
     if (document.querySelector('.cn-key-dialog')) return;
     const ident = trigger.dataset.cnId;
@@ -60,11 +128,10 @@
           method:'POST', cache:'no-store', headers:{'Content-Type':'application/json'},
           body:JSON.stringify({code:field.value.trim()})
         });
+        const approved=response.ok && (await response.json()).status==='ok';
         if (!box.open) return;
-        if (response.ok && (await response.json()).status==='ok') {
-          if (!trigger.hasAttribute('data-cn-open')) {
-            try { sessionStorage.setItem(pending,ident); } catch (_) { /* repeat the click after reload */ }
-          }
+        if (approved) {
+          remember(trigger);
           location.reload();
           return;
         }
@@ -94,16 +161,8 @@
   document.addEventListener('keydown',event=>{
     if (event.key==='Escape' && event.target.closest?.('.cn-key-dialog')) event.stopImmediatePropagation();
   },true);
+  const key=takePending();
   const direct=document.querySelector('[data-cn-open]');
   if (direct) open(direct);
-  else {
-    let key;
-    try {key=sessionStorage.getItem(pending);sessionStorage.removeItem(pending);} catch (_) {}
-    if (!key) return;
-    const source=[...document.querySelectorAll('[data-cn-id]')].find(el=>el.dataset.cnId===key && !el.hasAttribute('data-cn-prompt'));
-    if (source) {
-      if (source.matches('a[href]') && !source.hasAttribute('data-modal-target') && !source.hasAttribute('data-recruit-modal-target')) source.removeAttribute('target');
-      source.click();
-    }
-  }
+  else resume(key);
 })();

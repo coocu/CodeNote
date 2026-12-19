@@ -5,7 +5,7 @@ import json
 import secrets
 import time
 from typing import Annotated, Literal
-from urllib.parse import urlsplit, unquote
+from urllib.parse import parse_qs, urlsplit, unquote
 
 from bs4 import BeautifulSoup
 from fastapi import HTTPException, Request, Response
@@ -16,7 +16,32 @@ Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 _SECRET = secrets.token_bytes(32)
 _SECONDS = 1800
-_SCRIPT = "/static/homepage-access.js?v=1"
+_SCRIPT = "/static/homepage-access.js?v=2"
+
+
+# These are routing conditions for approved keys, never the security key itself.
+# Fixed roles (HQ, key management and ledger approval) cannot be changed via a patch.
+LOGIN_DEFAULTS = {
+    "staff": ["note"], "phone": ["phone"], "partner": ["forensics"],
+    "staff-forensics": ["code", "kyh"], "staff-codenote": ["code", "kyh"],
+    "recruit-admin": ["kyh"],
+}
+LOGIN_PANELS = {**{key + "-auth": key for key in LOGIN_DEFAULTS if key != "recruit-admin"},
+                "contact-admin-auth": "recruit-admin", "staff-hq-auth": "staff-hq",
+                "catalog-auth": "catalog", "ledger-auth": "ledger"}
+
+
+class LoginRule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    words: list[Word] = Field(min_length=1, max_length=20)
+    mode: Literal["all", "any"] = "all"
+    securityOnly: bool = False
+
+    def accepts(self, code):
+        if self.securityOnly:
+            return False
+        value = code.casefold()
+        return (any if self.mode == "any" else all)(word.casefold() in value for word in self.words)
 
 
 class Gate(BaseModel):
@@ -39,8 +64,17 @@ class Entry(BaseModel):
     code: str
 
 
+class LoginTrial(Entry):
+    rule: LoginRule | None = None
+
+
 class Trial(Entry):
     gate: Gate
+
+
+def approved(result):
+    return (result.get("status") == "approved" and bool(result.get("token"))
+            and result.get("enabled", True) is True and not result.get("deletedAt"))
 
 
 def verify(code, gate, check_auth):
@@ -48,9 +82,7 @@ def verify(code, gate, check_auth):
     matches = [word.casefold() in code.casefold() for word in gate.words]
     if not 1 <= len(code) <= 256 or (matches and not (any if gate.mode == "any" else all)(matches)):
         raise HTTPException(401, "인증불가")
-    result = check_auth(code)
-    if (result.get("status") != "approved" or not result.get("token")
-            or result.get("enabled", True) is not True or result.get("deletedAt")):
+    if not approved(check_auth(code)):
         raise HTTPException(401, "인증불가")
 
 
@@ -72,8 +104,22 @@ def target(tag, page, paths, hosts):
     path = unquote(url.path).strip("/")
     if path in paths and paths[path] != page:
         return paths[path]
-    if path == "staff/ledger" or (not path and url.query == "contact=ledger"):
+    if path == "staff/ledger":
         return "index/ledger-auth"
+    if path == "staff/store-materials":
+        return "index/staff-hq-auth"
+    if not path:
+        query = parse_qs(url.query)
+        for group, panels in (
+            ("staff", {"menu": "staff-select", "auth": "staff-auth", "hq-auth": "staff-hq-auth",
+                       "resources": "staff-resources"}),
+            ("contact", {"admin": "contact-admin-auth", "menu": "contact-menu", "ledger": "ledger-auth"}),
+        ):
+            panel = panels.get(query.get(group, [None])[0])
+            if panel:
+                return "index/" + panel
+        if url.fragment in ("projects", "featured-apps", "academy-management", "kiosk-management"):
+            return "index/" + url.fragment
 
 
 def signature(key, gate, expires):
@@ -110,10 +156,12 @@ class Access:
     def __init__(self, request, pages):
         self.locked = {}
         self.entries = {}
+        self.targets = set()
         grants = set()
         for key, gate in rules(pages):
             ok = allowed(request, key, gate)
             self.entries[key] = (gate, ok)
+            self.targets.add(gate.target)
             if ok:
                 grants.add(gate.target)
             else:
@@ -143,19 +191,33 @@ class Access:
                 continue
             panel.clear()
             opener = doc.new_tag("button", type="button")
+            opener["data-cn-panel"] = name
             opener.string = locked[1].title
             challenge(opener, *locked)
             panel.append(opener)
         for key, control in controls.items():
             ident = page + "." + key
+            if control.attrs is None:
+                continue
             entry = self.entries.get(ident)
-            if entry and control.attrs is not None:
+            if entry:
                 gate, ok = entry
                 if ok:
                     control["data-cn-id"] = ident
                 else:
                     challenge(control, ident, gate)
-        if doc.head and doc.select_one("[data-cn-id]"):
+                continue
+            # A second button opening the same protected popup must also resume
+            # the user's original action, even if the primary button is hidden.
+            modal = control.get("data-modal-target") or control.get("data-recruit-modal-target")
+            if modal and page + "/" + modal in self.targets and not modal.startswith(
+                    ("staff-", "phone-", "partner-", "contact-admin-", "catalog-", "ledger-", "site-notice")):
+                control["data-cn-resume"] = ident
+                locked = self.locked.get(page + "/" + modal)
+                if locked:
+                    challenge(control, *locked)
+        if doc.head and (doc.select_one("[data-cn-id],[data-cn-resume]") or
+                         any(dest.startswith(page + "/") for dest in self.targets)):
             script(doc)
 
 

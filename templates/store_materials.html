@@ -10,7 +10,7 @@
 <body><main>
   <nav aria-label="현재 위치">
     <a data-material-label="back" href="/?staff=resources">직원 자료실</a>
-    {% for label, url in crumbs %}{% if not loop.last %}<span>›</span><a href="{{ url }}">{{ label }}</a>{% endif %}{% endfor %}
+    {% for label, url in crumbs %}{% if not loop.last %}<span>›</span><a{% if loop.first %} data-material-label="root"{% endif %} href="{{ url }}">{{ label }}</a>{% endif %}{% endfor %}
   </nav>
   <header><h1{% if not crumbs or crumbs|length == 1 %} data-material-label="root"{% endif %}>{{ title }}</h1>
     <a data-material-label="zip" class="zip" href="{{ zip_url }}">폴더 ZIP 다운로드</a>

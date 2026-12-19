@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>홈페이지 수정 · 코드노트 관리자</title>
   <link rel="stylesheet" href="/static/homepage-editor.css?v=7">
-  <script type="application/json" id="routes">{{ {"builtins": builtins, "reserved": reserved}|tojson }}</script>
-  <script src="/static/homepage-access.js?v=1" data-editor defer></script>
-  <script src="/static/homepage-editor.js?v=8" defer></script>
+  <script type="application/json" id="routes">{{ {"builtins": builtins, "reserved": reserved, "loginDefaults": login_defaults, "loginPanels": login_panels, "siteUrl": site_url}|tojson }}</script>
+  <script src="/static/homepage-access.js?v=2" data-editor defer></script>
+  <script src="/static/homepage-editor.js?v=9" defer></script>
 </head>
 <body>
   <header>
@@ -66,7 +66,8 @@
         <option value="index/staff-auth">코드노트 인증</option>
         <option value="index/staff-home">직원 메뉴</option>
         <option value="index/staff-resources">자료실</option>
-        <option value="store_materials">매장 자료</option>
+        <option value="index/staff-hq-auth">본사자료 인증</option>
+        <option value="store_materials">본사자료</option>
         <option value="index/staff-sales-resources">영업 자료</option>
         <option value="index/staff-forensics-auth">포렌식 인증</option>
         <option value="index/staff-forensics-resources">포렌식 자료</option>

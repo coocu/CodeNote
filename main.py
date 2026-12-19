@@ -30,7 +30,8 @@ import store_materials
 from ledger import router as ledger_router
 from staff_sessions import (CATALOG_SESSION_COOKIE, PARTNER_SESSION_COOKIE, PHONE_SESSION_COOKIE,
                             STAFF_SESSION_COOKIE, STAFF_SESSION_SECONDS, clear_session,
-                            is_ledger_security_key, issue_staff_session, staff_session)
+                            is_ledger_security_key, issue_staff_session, staff_session,
+                            grant_hq, has_hq_access, revoke_hq)
 
 
 @asynccontextmanager
@@ -375,45 +376,30 @@ def staff_status(request: Request):
     return {"authenticated": bool(staff_session(request))}
 
 
-def _phone_key_allowed(code: str) -> bool:
-    return 1 <= len(code) <= 256 and ("phone" in code.lower() or is_ledger_security_key(code))
-
-
-def _homepage_check_area(area, code):
-    """Check a built-in screen in the editor without issuing or replacing a user session."""
+def _login_allowed(area, code, rule=None):
     if not 1 <= len(code) <= 256:
-        raise HTTPException(401, "인증불가")
-    normalized = code.lower()
+        return False
     security = is_ledger_security_key(code)
+    if area in ("catalog", "staff-hq"):
+        return security
     if area == "ledger":
-        accepted = security or database.lookup_ledger_key(code) is not None
-    elif area == "recruit-admin":
-        accepted = "kyh" in normalized
-    elif area == "catalog":
-        accepted = security
-    elif area == "phone":
-        accepted = _phone_key_allowed(code)
-    elif area == "partner":
-        accepted = "forensics" in normalized or security
-    elif area == "staff":
-        accepted = "note" in normalized
-    elif area in ("staff-forensics", "staff-codenote"):
-        accepted = "code" in normalized and "kyh" in normalized
-    else:
+        return security or database.lookup_ledger_key(code) is not None
+    if area not in homepage.access.LOGIN_DEFAULTS:
         raise HTTPException(404)
-    if not accepted:
+    return security or (rule or homepage.login_rule(area)).accepts(code)
+
+
+def _homepage_check_area(area, code, rule=None):
+    """Try draft settings in the editor without creating any real session."""
+    if not _login_allowed(area, code, rule) or not homepage.access.approved(_check_poket_auth(code)):
         raise HTTPException(401, "인증불가")
-    result = _check_poket_auth(code)
-    if (result.get("status") != "approved" or not result.get("token")
-            or result.get("enabled", True) is not True or result.get("deletedAt")):
-        raise HTTPException(401, "인증불가")
-    return {"status": "ok", "manager": security}
+    return {"status": "ok", "manager": is_ledger_security_key(code)}
 
 
 @app.post("/api/staff/auth")
 def staff_auth(req: RecruitAdminAuthRequest):
     code = req.code.strip()
-    if "note" not in code.lower():
+    if not _login_allowed("staff", code):
         raise HTTPException(401, "인증불가")
     return _staff_login(code)
 
@@ -422,7 +408,7 @@ def staff_auth(req: RecruitAdminAuthRequest):
 def phone_auth(req: RecruitAdminAuthRequest, request: Request):
     clear_session(request, PHONE_SESSION_COOKIE, "phone")
     code = req.code.strip()
-    if not _phone_key_allowed(code):
+    if not _login_allowed("phone", code):
         raise HTTPException(401, "인증불가")
     return _staff_login(code, area="phone")
 
@@ -431,7 +417,7 @@ def phone_auth(req: RecruitAdminAuthRequest, request: Request):
 def partner_auth(req: RecruitAdminAuthRequest, request: Request):
     clear_session(request, PARTNER_SESSION_COOKIE, "partner")
     code = req.code.strip()
-    if "forensics" not in code.lower() and not is_ledger_security_key(code):
+    if not _login_allowed("partner", code):
         raise HTTPException(401, "인증불가")
     return _staff_login(code, area="partner")
 
@@ -468,7 +454,7 @@ def _staff_login(code, ledger_key_id=None, *, area="staff"):
         if area == "ledger":
             raise
         raise HTTPException(exc.status_code, "인증불가") from exc
-    if result.get("status") != "approved" or not result.get("token"):
+    if not homepage.access.approved(result):
         raise HTTPException(401, "invalid_auth_key" if area == "ledger" else "인증불가")
 
     staff_token = issue_staff_session(code, ledger_key_id, area=area)
@@ -493,23 +479,35 @@ def _staff_login(code, ledger_key_id=None, *, area="staff"):
     return response
 
 
-def _require_forensics_key(req: RecruitAdminAuthRequest, request: Request):
+@app.post("/api/staff/hq-auth")
+def staff_hq_auth(req: RecruitAdminAuthRequest, request: Request, response: Response):
+    if not revoke_hq(request):
+        raise HTTPException(401, "staff_auth_required")
+    code = req.code.strip()
+    if not _login_allowed("staff-hq", code) or not homepage.access.approved(_check_poket_auth(code)):
+        raise HTTPException(403, "인증불가")
+    if not grant_hq(request):
+        raise HTTPException(401, "staff_auth_required")
+    response.headers.update(store_materials.HEADERS)
+    return {"status": "ok"}
+
+
+def _require_forensics_key(req: RecruitAdminAuthRequest, request: Request, area: str):
     if not staff_session(request):
         raise HTTPException(401, "인증불가")
 
     code = req.code.strip()
-    normalized = code.lower()
-    if "code" not in normalized or "kyh" not in normalized:
+    if not _login_allowed(area, code):
         raise HTTPException(401, "인증불가")
 
     result = _check_poket_auth(code)
-    if result.get("status") != "approved" or not result.get("token"):
+    if not homepage.access.approved(result):
         raise HTTPException(401, "인증불가")
 
 
 @app.post("/api/staff/forensics-auth")
 def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request, response: Response):
-    _require_forensics_key(req, request)
+    _require_forensics_key(req, request, "staff-forensics")
     response.headers["Cache-Control"] = "private, no-store"
     # Keep the download links out of the public home page.
     return {"status": "ok", "links": homepage.public_html(
@@ -518,7 +516,7 @@ def staff_forensics_auth(req: RecruitAdminAuthRequest, request: Request, respons
 
 @app.post("/api/staff/codenote-download-auth")
 def staff_codenote_download_auth(req: RecruitAdminAuthRequest, request: Request, response: Response):
-    _require_forensics_key(req, request)
+    _require_forensics_key(req, request, "staff-codenote")
     response.headers["Cache-Control"] = "private, no-store"
     return {"status": "ok", "downloadUrl": CODENOTE_FORENSICS_DOWNLOAD_URL}
 
@@ -536,8 +534,9 @@ def staff_form(form_key: str, request: Request):
 
 @app.get("/staff/store-materials")
 def staff_store_materials(request: Request, path: str = "", archive: bool = False):
-    if not staff_session(request):
-        return RedirectResponse("/?staff=auth", status_code=303, headers=store_materials.HEADERS)
+    if not has_hq_access(request):
+        return RedirectResponse(store_materials.login_link(path, archive), status_code=303,
+                                headers=store_materials.HEADERS)
     return store_materials.browse(request, path, archive)
 
 
@@ -578,15 +577,15 @@ def recruit_status():
     return {"enabled": _current_recruit_enabled()}
 
 
-# CONTACT 관리자 인증 - kyh 포함 여부 확인 후 PoketServer /app/check 실제 검증
+# CONTACT 관리자 인증
 @app.post("/api/recruit/admin-auth")
 def recruit_admin_auth(req: RecruitAdminAuthRequest):
     code = (req.code or "").strip()
-    if not code or "kyh" not in code.lower():
+    if not _login_allowed("recruit-admin", code):
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
     result = _check_poket_auth(code)
-    if result.get("status") != "approved" or not result.get("token"):
+    if not homepage.access.approved(result):
         raise HTTPException(status_code=401, detail="invalid_auth_key")
 
     can_manage_ledger_keys = is_ledger_security_key(code)

@@ -396,6 +396,10 @@
     if (lastFocused) lastFocused.focus();
   }
 
+  document.addEventListener('cn-open-panel', ({detail: name}) => {
+    if ([...panels].some(panel => panel.dataset.recruitModalPanel === name && !panel.querySelector('[data-cn-panel]'))) openModal(name);
+  });
+
   openers.forEach((opener) => {
     opener.addEventListener('click', () => openModal(opener.dataset.recruitModalTarget));
   });
