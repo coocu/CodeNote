@@ -4,7 +4,8 @@
 <a class="dispatch-play" href="{{ play_url }}" target="_blank" rel="noopener noreferrer">Google Play에서 다운로드 <span aria-hidden="true">↗</span></a>
 {%- endmacro %}
 {% macro screen(file, alt, eager=false) -%}
-<a class="dispatch-zoom" href="{{ assets }}{{ file }}.webp" target="_blank" rel="noopener noreferrer" aria-label="{{ alt }} 크게 보기 (새 창)">
+{# Retain a.dispatch-zoom so existing homepage editor image keys remain stable. #}
+<a class="dispatch-zoom" role="button" tabindex="0" aria-haspopup="dialog" aria-controls="dispatch-photo" aria-label="{{ alt }} 크게 보기">
   <img src="{{ assets }}{{ file }}.webp" alt="{{ alt }}" width="1248" height="1972" loading="{{ 'eager' if eager else 'lazy' }}" decoding="async">
 </a>
 {%- endmacro %}
@@ -35,7 +36,7 @@
   <link rel="icon" type="image/webp" href="{{ assets }}app-icon.webp">
   <link rel="stylesheet" href="/static/style.css?v=9">
   <link rel="stylesheet" href="/static/css/project-gallery.css?v=20261114-align2">
-  <link rel="stylesheet" href="/static/css/today-dispatch.css?v=20261223">
+  <link rel="stylesheet" href="/static/css/today-dispatch.css?v=20261223-2">
 </head>
 <body class="detail-body pg-detail">
 <main class="container pg-container dispatch-guide" id="dispatch-top">
@@ -156,5 +157,52 @@
     <a href="#dispatch-top">맨 위로 ↑</a>
   </footer>
 </main>
+<dialog id="dispatch-photo" aria-label="사진 크게 보기">
+  <div class="photo-tools">
+    <button type="button" class="photo-scale">확대</button>
+    <button type="button" class="photo-close" autofocus>닫기 <span aria-hidden="true">×</span></button>
+  </div>
+  <div class="photo-canvas" tabindex="0" role="region" aria-label="확대 사진"></div>
+</dialog>
+<script>
+(() => {
+  const viewer = document.getElementById('dispatch-photo');
+  const canvas = viewer.querySelector('.photo-canvas');
+  const scale = viewer.querySelector('.photo-scale');
+  const photo = new Image();
+  canvas.append(photo);
+
+  function resize(large) {
+    canvas.classList.toggle('enlarged', large);
+    scale.textContent = large ? '화면 맞춤' : '확대';
+    canvas.scrollTop = 0;
+    canvas.scrollLeft = large ? (canvas.scrollWidth - canvas.clientWidth) / 2 : 0;
+  }
+
+  for (const trigger of document.querySelectorAll('.dispatch-guide .dispatch-zoom')) {
+    trigger.addEventListener('click', event => {
+      event.preventDefault();
+      const source = trigger.querySelector('img');
+      if (!source || !source.getClientRects().length || !source.getAttribute('src')) return;
+      photo.alt = source.alt;
+      photo.src = source.currentSrc || source.src;
+      trigger.focus({preventScroll: true});
+      viewer.showModal();
+      resize(false);
+    });
+    trigger.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        if (!event.repeat) trigger.click();
+      }
+    });
+  }
+  scale.addEventListener('click', () => resize(!canvas.classList.contains('enlarged')));
+  viewer.querySelector('.photo-close').addEventListener('click', () => viewer.close());
+  viewer.addEventListener('click', event => {
+    if (event.target === viewer) viewer.close();
+  });
+})();
+</script>
 </body>
 </html>
