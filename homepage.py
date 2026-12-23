@@ -28,7 +28,7 @@ MAX_CHANGES = 2 * 1024 * 1024
 PAGES = {
     "ledger": "가계부 · 전체관리자", "ledger_user": "가계부 · 일반",
     "index": "메인 화면", "recruit": "인재채용", "biketaja": "바이크타자",
-    "cat_study": "고양이와 공부", "pocket_blackbox": "포켓 블랙박스",
+    "today_dispatch": "오늘의 출동", "cat_study": "고양이와 공부", "pocket_blackbox": "포켓 블랙박스",
     "appblock": "공신폰 앱", "recording": "뮤싱크 연습실 예약", "attendance": "학원 출석 관리",
     "local_kiosk": "음식점 로컬 키오스크", "kiosk_system": "대기표 키오스크",
     "memo_print": "메모프린트", "ble_call_system": "BLE 대기 시스템",
@@ -484,7 +484,17 @@ def render(html, page, patch, editing=False, paths=None, protection=None):
                 slot = doc.new_tag("cn-slot")
                 node.replace_with(slot)
                 slots.append(slot)
-            order = dict.fromkeys([*patch.order[key], *members])
+            order = list(dict.fromkeys([*patch.order[key], *members]))
+            # Older saved orders predate this card. Insert it after its template
+            # neighbour (BikeTaja) once, without overriding a later manual order.
+            if page == "index" and "pg-signature-grid" in tag.get("class", []):
+                dispatch = _key("index#today-dispatch-entry")
+                if dispatch in members and dispatch not in patch.order[key]:
+                    source = list(members)
+                    position = source.index(dispatch)
+                    if position:
+                        order.remove(dispatch)
+                        order.insert(order.index(source[position - 1]) + 1, dispatch)
             for slot, node in zip(slots, (members[k] for k in order if k in members)):
                 slot.replace_with(node)
         for ident, node in members.items():
@@ -636,7 +646,7 @@ def editor_styles():
     root = Path(__file__).resolve().parent / "static"
     names = ("style.css", "key-catalog.css", "staff-files.css", "store_materials.css", "ledger.css",
              "css/local-kiosk.css", "css/biketaja.css", "css/project-gallery.css", "css/catstudy.css",
-             "css/musync.css")
+             "css/today-dispatch.css", "css/musync.css")
     return {"/static/" + name: (root / name).read_text(encoding="utf-8") for name in names}
 
 

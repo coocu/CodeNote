@@ -258,6 +258,15 @@ def biketaja(request: Request):
     )
 
 
+@app.get("/today-dispatch", response_class=HTMLResponse)
+def today_dispatch(request: Request):
+    return _content_page(
+        request=request,
+        name="today_dispatch.html",
+        context={"request": request, "title": "오늘의 출동 | 현장출동 보고서와 사고 약도 작성법 · CodeNote"}
+    )
+
+
 # 고양이와 공부 상세 페이지
 @app.get("/cat-study", response_class=HTMLResponse)
 def cat_study(request: Request):
@@ -723,7 +732,8 @@ def health():
 
 
 homepage.install(app, templates, _require_homepage_admin, {
-    "index": home, "recruit": recruit, "biketaja": biketaja, "cat_study": cat_study,
+    "index": home, "recruit": recruit, "biketaja": biketaja,
+    "today_dispatch": today_dispatch, "cat_study": cat_study,
     "pocket_blackbox": pocket_blackbox, "appblock": appblock, "recording": recording,
     "attendance": attendance, "local_kiosk": local_kiosk, "kiosk_system": kiosk_system,
     "memo_print": memo_print, "ble_call_system": ble_call_system,

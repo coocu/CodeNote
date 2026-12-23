@@ -250,6 +250,7 @@
   </style>
 <link rel="stylesheet" href="/static/css/project-gallery.css?v=20261114-align2">
 <link rel="stylesheet" href="/static/css/catstudy.css?v=20261116">
+<link rel="stylesheet" href="/static/css/today-dispatch.css?v=20261223">
 <link rel="stylesheet" href="/static/staff-files.css?v=20261219">
 </head>
 <body class="home-body">
@@ -779,6 +780,20 @@
     <section class="home-modal-panel" data-modal-panel="projects" hidden><div class="section-heading modal-heading"><span class="step-number">03</span><div><h2>프로젝트</h2><p>매장과 학원의 운영부터 일상에 필요한 앱까지. CodeNote의 서비스를 만나보세요.</p></div></div><div class="project-grid modal-project-grid pg-category-grid"><a href="#kiosk-management" class="project-card pg-category" data-modal-target="kiosk-management"><div class="pg-category-image"><img src="/static/images/projects/local-kiosk-640.webp" srcset="/static/images/projects/local-kiosk-640.webp 640w, /static/images/projects/local-kiosk.webp 1672w" sizes="(max-width:620px) 90vw, 460px" alt="" width="1672" height="941" loading="lazy" decoding="async"></div><div class="pg-category-copy"><span class="project-type">01 · KIOSK SYSTEM</span><h3>키오스크 시스템</h3><p>매장 주문부터 대기·출력·호출까지. 현장에 맞는 시스템을 만나보세요.</p><strong class="card-link">프로젝트 살펴보기 ↗</strong></div></a><a href="#academy-management" class="project-card pg-category" data-modal-target="academy-management"><div class="pg-category-image"><img src="/static/images/projects/recording-640.webp" srcset="/static/images/projects/recording-640.webp 640w, /static/images/projects/recording.webp 1672w" sizes="(max-width:620px) 90vw, 460px" alt="" width="1672" height="941" loading="lazy" decoding="async"></div><div class="pg-category-copy"><span class="project-type">02 · ACADEMY MANAGEMENT</span><h3>학원관리 시스템</h3><p>예약과 출결, 학생과 학부모를 연결하는 학원 운영 서비스.</p><strong class="card-link">프로젝트 살펴보기 ↗</strong></div></a><a href="#featured-apps" class="project-card pg-category" data-modal-target="featured-apps"><div class="pg-category-image"><img src="/static/images/biketaja/touring-hero.webp" alt="" width="1672" height="941" loading="lazy" decoding="async"></div><div class="pg-category-copy"><span class="project-type">03 · SIGNATURE APPS</span><h3>대표 앱 서비스</h3><p>라이딩과 일상의 안전부터, 공부와 게임을 함께하는 즐거움까지.</p><strong class="card-link">프로젝트 살펴보기 ↗</strong></div></a></div></section>
 
     <section class="home-modal-panel" data-modal-panel="featured-apps" hidden><button class="back-mini" type="button" data-modal-target="projects">← 프로젝트</button><div class="section-heading modal-heading"><span class="step-number">APP</span><div><h2>대표 앱 서비스</h2><p>일상과 배움에 즐거움을 더하는 CodeNote의 앱.</p></div></div><div class="project-grid modal-project-grid pg-project-grid pg-signature-grid"><a href="/biketaja" class="project-card pg-project-tile pg-project-featured"><div class="pg-tile-image"><img src="/static/images/biketaja/touring-hero.webp" alt="" width="1672" height="941" loading="lazy" decoding="async"><span class="pg-tile-label">YOUR RIDING COMPANION</span></div><div class="pg-tile-copy"><h3>바이크타자</h3><p>투어 일정·공유, 경로 날씨, 후방 단속카메라 알림과 바이크 가계부를 하나의 앱에서.</p><div class="card-badges"><span>iPhone · Android</span><span>투어·날씨</span><span>후방 단속 알림</span></div><strong class="card-link">자세히 보기 <span aria-hidden="true">↗</span></strong></div></a>
+<!-- Keep the distinct first class so existing project-card edit IDs stay stable. -->
+<a href="/today-dispatch" class="dispatch-project project-card pg-project-tile pg-project-featured" data-content-key="today-dispatch-entry">
+  <div class="dispatch-cover">
+    <img class="dispatch-icon" src="/static/images/today-dispatch/app-icon.webp" alt="오늘의 출동 앱 아이콘" width="512" height="512" loading="lazy" decoding="async">
+    <img class="dispatch-screen" src="/static/images/today-dispatch/draw.webp" alt="교차로에 사고 차량과 진행 방향을 표시한 약도 편집 화면" width="1248" height="1972" loading="lazy" decoding="async">
+    <span class="pg-tile-label">FIELD REPORT</span>
+  </div>
+  <div class="pg-tile-copy">
+    <h3>오늘의 출동</h3>
+    <p>사고 현장에서 보고서를 작성하고 지도 사진 위에 차량의 진행 방향과 충돌 지점을 표시하세요. 완성한 보고서는 사진이나 PDF로 저장할 수 있습니다.</p>
+    <div class="card-badges"><span>Android</span><span>사고 약도</span><span>사진 · PDF</span></div>
+    <strong class="card-link">사용 방법 및 다운로드 <span aria-hidden="true">↗</span></strong>
+  </div>
+</a>
 <a href="/cat-study" class="project-card pg-project-tile pg-project-featured">
   <div class="cat-banner-art">
     <img class="cat-banner-icon" src="/static/images/catstudy/app-icon.webp" alt="고양이와 공부 삼색 고양이 아이콘" width="1024" height="1024" loading="lazy" decoding="async">
