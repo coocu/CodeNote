@@ -18,6 +18,27 @@
 .pg-tile-copy { display: flex; flex: 1; flex-direction: column; align-items: flex-start; padding: 25px 23px 22px; }
 .pg-project-tile h3 { margin: 0 0 12px; color: #182d46; font-size: 22px; line-height: 1.4; letter-spacing: -.04em; word-break: keep-all; }
 .pg-project-tile p { min-height: 0; margin: 0 0 18px; color: #5d6d83; font-size: 13px; line-height: 1.8; word-break: keep-all; }
+/* 뮤싱크 소개와 관련 앱 카드의 학교 계약 안내 */
+.ms-school-contract {
+  display: block;
+  margin: 0 0 12px;
+  padding-left: 10px;
+  border-left: 3px solid #7096ed;
+  color: #224ba5;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.55;
+  letter-spacing: -.025em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.pg-hero-copy .ms-school-contract {
+  color: #e0f1ff;
+  border-color: #96d8ff;
+  font-size: clamp(15px, 1.6vw, 18px);
+  text-shadow: 0 1px 4px #0c192f;
+}
 .pg-project-tile .card-badges { margin: auto 0 0; gap: 6px; }
 .pg-project-tile .card-badges span { font-size: 10px; padding: 5px 8px; background: #eff5fc; color: #365a85; }
 .pg-project-tile .card-link { display: flex; justify-content: center; align-items: center; gap: 8px; width: 100%; text-align: center; border-top: 1px solid #e7edf5; margin-top: 20px; padding-top: 16px; color: #2563eb; font-size: 13px; }
