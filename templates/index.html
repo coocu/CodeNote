@@ -4,7 +4,11 @@
     <h3>이용 및 비용 안내</h3>
     <ul>
       <li>당사는 개인정보보호법을 충실히 지킵니다.</li>
+      {% if policy_id == 'smartphone-security-policy' %}
+      <li data-content-key="phone-extraction-202701">정상 휴대폰의 기본 복구비에는 소스 추출비(덤프비)가 포함됩니다. 최신폰이나 암호화된 기기는 추가 작업이나 정밀 복구가 필요할 수 있습니다.</li>
+      {% else %}
       <li>최신폰, 암호화 스마트폰은 별도 작업비, 덤프비, 추가정밀 복구비용이 청구될 수 있습니다.</li>
+      {% endif %}
       <li>외산폰, 특수폰, 폴더폰은 별도요금으로 산정됩니다.</li>
       <li>기본 작업비와 작업비포함 복구비는 선결제 후 작업이 진행되며, 결제된 사항은 환불되지 않습니다.</li>
       <li>다른 회사에서 복원 실패한 기기 복원시 복원비용이 50% 할증되거나 선작업비가 청구됩니다.</li>
@@ -128,10 +132,16 @@
     .price-table thead th{background:#edf4ff;color:#24324a;font-weight:850}
     .price-table thead tr:first-child th{background:linear-gradient(135deg,#eaf2ff,#f1efff)}
     .price-table td:first-child{font-weight:750;color:#334155}
-    .price-table .item-detail{text-align:left;font-weight:650;line-height:1.65}
-    .price-table .item-detail small{display:block;font-size:12px;word-break:normal;overflow-wrap:anywhere}
     .price-table .inquiry{color:#4f46e5;font-weight:850}
-    .smartphone-price-table th,.smartphone-price-table td{width:50%}
+    .smartphone-price-panel{word-break:keep-all;overflow-wrap:anywhere}
+    .smartphone-price-panel .price-summary strong{display:block;color:#1d4ed8}
+    .phone-rates th:first-child{width:35%}
+    .phone-rates th:last-child{width:25%}
+    .phone-rates td:last-child{font-weight:800;color:#1d4ed8}
+    .phone-examples th:first-child{width:22%}
+    .phone-messengers{margin-top:12px;color:#475569;font-size:13px}
+    .phone-messengers summary{cursor:pointer;font-weight:700;color:#334155}
+    .phone-messengers p{margin:6px 0 0}
     .storage-price-panel .price-table{font-size:13px}
     .storage-price-panel .price-table th,.storage-price-panel .price-table td{padding:9px 7px}
     .storage-price-panel .price-grid-two .price-table th:nth-child(1){width:24%}
@@ -245,6 +255,8 @@
       .price-section-title{align-items:center}
       .price-table th,.price-table td{padding:10px 9px}
       .price-table{font-size:12px}
+      .phone-rates th,.phone-rates td{padding:10px 4px}
+      .smartphone-price-panel .price-section-title h3{font-size:17px}
       .storage-price-panel .price-table th,.storage-price-panel .price-table td{padding:8px 5px}
     }
   </style>
@@ -528,33 +540,33 @@
         <span class="step-number">M</span>
         <div>
           <h2>스마트폰 복구 · 포렌식 가격</h2>
-          <p>휴대폰 상태와 분석 항목에 따른 기본 가격입니다.</p>
+          <p data-content-key="phone-rates-date-202701">2027년 1월 1일부터 적용 · 부가세 별도</p>
         </div>
       </div>
-      <p class="price-summary">기기 상태, 암호화 여부, 데이터 손상 범위에 따라 실제 비용이 달라질 수 있으며, 상태 확인 후 최종 비용을 안내합니다.</p>
+      <p class="price-summary" data-content-key="phone-rates-summary-202701">
+        <strong>정상 휴대폰은 첫 항목 30만원, 추가 항목당 10만원입니다.</strong>
+        첫 항목 요금은 복구비 20만원과 기본 작업비(소스 추출비) 10만원을 합한 금액입니다. 소스 추출비는 휴대폰 1대당 한 번만 부과됩니다.
+      </p>
 
       <section class="price-section" data-content-key="phone-working">
         <div class="price-section-title"><h3>휴대폰 데이터 복구 · 정상 휴대폰</h3><span>VAT 별도</span></div>
+        <p>사진, 전화번호, 동영상, 음성녹음, 메모장, 카카오톡, 문자메시지, 통화기록, 캘린더(일정), 기타 모바일 메신저에서 삭제된 자료를 복구할 때의 요금입니다.</p>
         <div class="price-table-wrap">
-          <table class="price-table compact smartphone-price-table">
-            <thead><tr><th scope="col">스마트폰 복구 항목</th><th scope="col">복구 비용 (기본 작업비 포함)</th></tr></thead>
+          <table class="price-table compact phone-rates phone-examples" data-content-key="phone-recovery-202701">
+            <thead><tr><th scope="col">항목 수</th><th scope="col">복구 예시</th><th scope="col">복구 비용</th></tr></thead>
             <tbody>
-              <tr><td>사진</td><td>20만원</td></tr>
-              <tr><td>전화번호</td><td>20만원</td></tr>
-              <tr><td>동영상</td><td>20만원</td></tr>
-              <tr><td>음성녹음</td><td>20만원</td></tr>
-              <tr><td>메모장</td><td>20만원</td></tr>
-              <tr><td>카카오톡</td><td>20만원</td></tr>
-              <tr><td>문자메시지</td><td>20만원</td></tr>
-              <tr><td>통화기록</td><td>20만원</td></tr>
-              <tr><td>캘린더(일정)</td><td>20만원</td></tr>
-              <tr>
-                <td class="item-detail">기타 모바일 메신저<br><small>텔레그램, 인스타그램 DM, 페이스북 메신저, 위챗, 82톡, mini톡, Plus Messenger, Wickr Me, Wire, 국민어장, 네이트온, 다톡, 라인, 미스리, 바이버, 빠른톡S, 삭톡, 시그널, 심톡, 심팅, 썸톡, 썸팅, 앙톡, 앙팅, 왓츠앱, 즐챗, 지니톡, 톡친구만들기, 트위터, 틱톡, 하이웍스 메신저 등</small></td>
-                <td>20만원</td>
-              </tr>
+              <tr><td>1개</td><td>문자메시지</td><td>30만원</td></tr>
+              <tr><td>2개</td><td>문자메시지 + 카카오톡</td><td>40만원</td></tr>
+              <tr><td>3개</td><td>문자메시지 + 카카오톡 + 사진</td><td>50만원</td></tr>
+              <tr><td>4개</td><td>문자메시지 + 카카오톡 + 사진 + 음성녹음</td><td>60만원</td></tr>
+              <tr><td>전체</td><td>휴대폰 전체 복구</td><td>100만원</td></tr>
             </tbody>
           </table>
         </div>
+        <details class="phone-messengers">
+          <summary>기타 모바일 메신저 목록</summary>
+          <p>텔레그램, 인스타그램 DM, 페이스북 메신저, 위챗, 82톡, mini톡, Plus Messenger, Wickr Me, Wire, 국민어장, 네이트온, 다톡, 라인, 미스리, 바이버, 빠른톡S, 삭톡, 시그널, 심톡, 심팅, 썸톡, 썸팅, 앙톡, 앙팅, 왓츠앱, 즐챗, 지니톡, 톡친구만들기, 트위터, 틱톡, 하이웍스 메신저 등</p>
+        </details>
       </section>
 
       <section class="price-section" data-content-key="phone-damaged">
@@ -564,7 +576,7 @@
             <thead><tr><th scope="col">복구 항목</th><th scope="col">기본 작업비</th><th scope="col">복구 비용</th></tr></thead>
             <tbody>
               <tr><td>S · N · Z 시리즈</td><td>15만원</td><td>49.5만원</td></tr>
-              <tr><td>A 시리즈</td><td>10만원</td><td>37만원</td></tr>
+              <tr><td>20년도 이전 A 시리즈</td><td>10만원</td><td>37만원</td></tr>
               <tr><td>메인보드 정상기준</td><td>A · S 시리즈 10만원</td><td>Z 시리즈 15만원</td></tr>
             </tbody>
           </table>
@@ -574,15 +586,43 @@
       <section class="price-section" data-content-key="mobile-analysis">
         <div class="price-section-title"><h3>디지털 포렌식</h3><span>VAT 별도</span></div>
         <div class="price-table-wrap">
-          <table class="price-table compact smartphone-price-table">
-            <thead><tr><th scope="col">포렌식 항목</th><th scope="col">비용</th></tr></thead>
+          <table class="price-table compact phone-rates" data-content-key="forensic-analysis-202701">
+            <thead><tr><th scope="col">분석 구분</th><th scope="col">기준</th><th scope="col">비용</th></tr></thead>
             <tbody>
-              <tr><td>패턴해제 (안드로이드 10까지 지원, 이후 버전은 별도문의)</td><td>35만원부터</td></tr>
-              <tr><td>해킹 분석</td><td>50만원</td></tr>
-              <tr><td>영구삭제</td><td>50만원</td></tr>
-              <tr><td>모바일 포렌식</td><td class="inquiry">별도 문의</td></tr>
-              <tr><td>컴퓨터 포렌식</td><td class="inquiry">별도 문의</td></tr>
-              <tr><td>사진·영상·음성 포렌식</td><td class="inquiry">별도 문의</td></tr>
+              <tr><td>휴대폰 포렌식</td><td>휴대폰 1대 전체 분석</td><td>150만원</td></tr>
+              <tr><td>PC 카카오톡 분석</td><td>PC·노트북 1대<br>카카오톡 대화 추출·복호화</td><td>80만원</td></tr>
+              <tr><td>컴퓨터 포렌식 (윈도우)</td><td>PC·노트북 1대 전체 분석</td><td>150만원</td></tr>
+              <tr><td>컴퓨터 포렌식 (맥·리눅스)</td><td>PC·노트북 1대 전체 분석</td><td>250만원</td></tr>
+              <tr><td colspan="2">사진·영상·음성 포렌식</td><td class="inquiry">별도 문의</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="price-section" data-content-key="forensic-documents">
+        <div class="price-section-title"><h3>감정서 · 확인서</h3><span>VAT 별도</span></div>
+        <div class="price-table-wrap">
+          <table class="price-table compact phone-rates">
+            <thead><tr><th scope="col">서류 구분</th><th scope="col">용도</th><th scope="col">비용</th></tr></thead>
+            <tbody>
+              <tr><td>법적 증거감정서</td><td>법원 제출용</td><td>50만원</td></tr>
+              <tr><td>복구확인서</td><td>복구 사실 확인용</td><td>무료</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="price-section" data-content-key="forensic-other-fees">
+        <div class="price-section-title"><h3>기타 서비스</h3><span>VAT 별도</span></div>
+        <div class="price-table-wrap">
+          <table class="price-table compact phone-rates">
+            <thead><tr><th scope="col">항목</th><th scope="col">기준</th><th scope="col">비용</th></tr></thead>
+            <tbody>
+              <tr><td>휴대폰 영구삭제</td><td>첫 항목</td><td>50만원</td></tr>
+              <tr><td>영구삭제 추가</td><td>추가 항목당</td><td>20만원</td></tr>
+              <tr><td>휴대폰 해킹 분석</td><td>휴대폰 1대</td><td>50만원</td></tr>
+              <tr><td>블랙박스 복구</td><td>영상 복구</td><td>20만원</td></tr>
+              <tr><td>패턴해제</td><td>안드로이드 10까지 지원<br>이후 버전은 별도 문의</td><td>35만원부터</td></tr>
             </tbody>
           </table>
         </div>
