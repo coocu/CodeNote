@@ -24,6 +24,22 @@ td input:focus{outline:2px solid #257b78;outline-offset:-2px}td button{font-size
 #opening>*{background:#f6f8fa;color:#435d6c}
 #current>*{background:#e9f3f5;border-bottom:2px solid #abc6ce;color:#163e50}
 #current .negative,#opening .negative,.totals .negative,.negative{color:#b12637}
+@media screen{
+  .scroll{overflow:auto;max-height:max(16rem,100vh - 10rem);max-height:max(16rem,100dvh - 10rem)}
+  .scroll.fits-width{overflow:visible;max-height:none}
+  .scroll thead.summary{position:sticky;top:0;z-index:1;background:#fff;box-shadow:0 3px 5px #163e5014}
+  #opening>:first-child{border-top-left-radius:6px}
+  #opening>:last-child{border-top-right-radius:6px}
+  #monthly>*{border-bottom:2px solid #abc6ce}
+  #rows :is(input,select,button){scroll-margin-top:var(--summary-height,0px)}
+}
+@media screen and (max-height:540px){
+  main,fieldset{padding-bottom:12px}
+  #message{margin:8px 0 0}
+  .scroll{max-height:calc(100vh - 5rem);max-height:calc(100dvh - 5rem)}
+  .summary :is(td,th){padding-block:3px}
+  .summary .cash-button{min-height:28px;padding-block:2px}
+}
 .cash-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #68a79c;border-radius:7px;padding:5px 12px;background:#fff;color:#125c54;font:inherit;font-weight:700;cursor:pointer;min-height:34px}
 .cash-button::after{content:"";width:6px;height:6px;transform:rotate(45deg);border-top:1.5px solid;border-right:1.5px solid}
 .drawer-value::before{content:"시재 ";font-size:12px;font-weight:500;color:#39736b}

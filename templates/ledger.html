@@ -4,8 +4,8 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <title>직원 가계부 | CodeNote</title>
-  <link rel="stylesheet" href="/static/ledger.css?v=safebox1">
-  <script src="/static/ledger.js?v=safebox2" defer></script>
+  <link rel="stylesheet" href="/static/ledger.css?v=sticky1">
+  <script src="/static/ledger.js?v=sticky1" defer></script>
 </head>
 <body data-today="{{ today }}" data-manager="{{ 'yes' if manager else 'no' }}">
   <main>
@@ -51,7 +51,7 @@
         {% endif %}
         <p class="hint">{% if manager %}거래일을 선택하고 행마다 저장하세요.{% else %}거래일과 금액을 입력하고 ‘승인 요청’을 누르세요. 승인되면 해당 월 가계부에 반영됩니다.{% endif %} Tab으로 옆 칸, Enter로 아래 칸으로 이동할 수 있습니다.</p>
         {% set methods = ['계좌이체','카드','현금'] %}
-        <div class="scroll"><table>
+        <div class="scroll" role="region" aria-label="월별 거래 내역" tabindex="0"><table>
           <thead class="summary">
             {% for key, title in [('opening', '전월 이월'), ('current', '현재 잔액')] %}
             <tr id="{{ key }}">
@@ -77,8 +77,6 @@
                 </th>
               {% endfor %}{% endfor %}
             </tr>
-          </thead>
-          <tbody class="summary">
             <tr id="monthly">
               <th colspan="2" scope="row">당월 계</th>
               {% for direction in ['in','out'] %}{% for method in methods %}
@@ -86,7 +84,7 @@
               {% endfor %}{% endfor %}
               <td data-value>—</td><td></td>
             </tr>
-          </tbody>
+          </thead>
           <tbody id="rows"></tbody>
         </table></div>
       </div>

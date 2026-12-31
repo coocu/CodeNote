@@ -2,6 +2,22 @@
 
 const get = id => document.getElementById(id);
 const grid = get('rows');
+const ledgerTable = grid.closest('table');
+const ledgerScroll = ledgerTable.closest('.scroll');
+// Let the page scroll normally unless the columns need a horizontal scroll area.
+if ('ResizeObserver' in window) {
+  const ledgerLayout = new ResizeObserver(() => requestAnimationFrame(() => {
+    if (!ledgerScroll.clientWidth) return;
+    ledgerScroll.classList.toggle('fits-width', ledgerTable.offsetWidth <= ledgerScroll.clientWidth);
+    grid.style.setProperty('--summary-height', ledgerTable.tHead.offsetHeight + 'px');
+  }));
+  for (const element of [ledgerScroll, ledgerTable, ledgerTable.tHead]) ledgerLayout.observe(element);
+}
+grid.addEventListener('focusin', event => {
+  if (event.target.getBoundingClientRect().top < ledgerTable.tHead.getBoundingClientRect().bottom) {
+    event.target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+  }
+});
 const monthButtons = document.querySelectorAll('[data-month]');
 const manager = document.body.dataset.manager === 'yes';
 let today = document.body.dataset.today;
@@ -387,6 +403,7 @@ async function loadMonth(month = displayedMonth) {
     saved.forEach(appendRow);
     ensureDraft();
     showTotals();
+    ledgerScroll.scrollTop = 0;
     message(!saved.length ? '이 달에 저장된 거래가 없습니다.' : '');
   } catch (error) {
     message(error.message, true);
